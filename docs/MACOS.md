@@ -1,6 +1,6 @@
 # macOS
 
-**Status: not released.** There is no macOS download yet. The index, search engine and file format (`ev-index`), the cloud sync (`ev-cloud`) and most of the GUI are portable Rust; what still has to be ported and tested on a real Mac is listed below. If you have a Mac and Rust, you are very welcome to help.
+**Status: experimental.** A universal, ad-hoc signed (not notarized) `SearchEverything.dmg` is attached to the [latest release](../../../releases/latest). It was built on a Mac following the plan below and is only lightly tested. The index, search engine and file format (`ev-index`), the cloud sync (`ev-cloud`) and most of the GUI are portable Rust; what still has to be ported and tested on a real Mac is listed below. If you have a Mac and Rust, you are very welcome to help.
 
 ## What changes on macOS
 

@@ -38,7 +38,7 @@ To test without touching your real index, set `APPDATA` to an empty folder first
 
 ## macOS
 
-Not released yet. See [MACOS.md](MACOS.md).
+Experimental universal dmg: see [MACOS.md](MACOS.md) and the latest release. The macOS port source is attached to the release as `SearchEverything-macos-source.zip`.
 
 ## Crates
 

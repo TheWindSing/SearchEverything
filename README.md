@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Platforms** | Windows 10/11 (released) · macOS (port planned, see [docs/MACOS.md](docs/MACOS.md)) |
+| **Platforms** | Windows 10/11 · macOS 12+ (experimental dmg, see below) |
 | **Language** | Rust (egui GUI) |
 | **Installer size** | about 3.2 MB (the program itself is about 4 MB) |
 | **License** | MIT |
@@ -41,9 +41,15 @@
 
 Full guide: [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md) · How to search: [docs/USAGE.md](docs/USAGE.md) · Cloud drives: [docs/CLOUD-SETUP.md](docs/CLOUD-SETUP.md)
 
-## macOS
+## macOS (experimental)
 
-There is **no macOS release yet.** The code is cross-platform Rust, but the Windows-only parts (NTFS reader, tray, start-at-login, global hotkey, installer) still have to be ported and tested on a real Mac. The complete port plan and build instructions are in [docs/MACOS.md](docs/MACOS.md) and [macos/MACOS_BUILD_INSTRUCTIONS.md](macos/MACOS_BUILD_INSTRUCTIONS.md) (written so that a Claude or a developer on a Mac can build the `.dmg`). Contributions are welcome.
+A universal **`SearchEverything.dmg`** (Apple Silicon and Intel, macOS 12 or newer) is attached to the [latest release](../../releases/latest), together with the source of the macOS port (`SearchEverything-macos-source.zip`).
+
+1. Open the dmg and drag **Search Everything** to **Applications**.
+2. The app is **not notarized** (ad-hoc signed only), so the first launch is blocked: **right-click the app, Open, Open** (or *System Settings, Privacy & Security, Open Anyway*).
+3. It starts at login by default (menu-bar icon), global hotkey **Cmd+Option+Space**. Granting *Full Disk Access* avoids per-folder permission prompts.
+
+This build is **experimental**: it was built on a Mac but is only lightly tested, and the speed and memory numbers below were measured on Windows. Please report problems as issues. Details and the port notes: [docs/MACOS.md](docs/MACOS.md) and [macos/MACOS_BUILD_INSTRUCTIONS.md](macos/MACOS_BUILD_INSTRUCTIONS.md).
 
 ## Features
 
@@ -75,7 +81,7 @@ Measured by the author on one Windows 11 PC with an index of **3,489,195** files
 
 * Windows: used daily by the author. The cloud sign-in code (OAuth with PKCE and Windows' own HTTPS client) was tested against test endpoints but **not yet against real Google, Microsoft and Dropbox accounts in every setup**; please open an issue if sign-in fails.
 * The administrator NTFS (MFT/USN) indexer works on the author's machine; more testing on other machines is welcome.
-* macOS: not built yet.
+* macOS: experimental dmg, not notarized, lightly tested.
 * One account per cloud service for now. Files of 2 GiB and larger are stored with 1 KiB size precision; dates are exact to the second from 1970 to 2106.
 
 ## Build from source
