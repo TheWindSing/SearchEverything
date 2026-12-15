@@ -1,0 +1,11 @@
+[package]
+name = "ev-cli"
+version = "0.1.0"
+edition = "2021"
+authors = ["Dr. Ahmed Mortuza Saleque"]
+[[bin]]
+name = "ev"
+path = "src/main.rs"
+[dependencies]
+ev-index = { path = "../ev-index" }
+ev-ntfs = { path = "../ev-ntfs" }

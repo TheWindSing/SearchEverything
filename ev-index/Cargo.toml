@@ -1,0 +1,8 @@
+[package]
+name = "ev-index"
+version = "0.1.0"
+edition = "2021"
+authors = ["Dr. Ahmed Mortuza Saleque"]
+[dependencies]
+memmap2 = "0.9"
+regex-lite = "0.1"

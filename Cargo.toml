@@ -1,0 +1,12 @@
+[workspace]
+members = ["ev-index", "ev-ntfs", "ev-cloud", "ev-cli", "ev-app"]
+resolver = "2"
+[profile.release]
+opt-level = "z"          # smallest binary; the hot search loops below are still built for speed
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
+[profile.release.package.ev-index]
+opt-level = 3
