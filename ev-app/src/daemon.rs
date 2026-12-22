@@ -1,47 +1,21 @@
 //! Background indexer.
-//!  * NTFS drives: whole file table in seconds + live USN-journal updates (needs administrator) -> local.bin
+//!  * macOS: folder walk of /Users, /Applications ... + live FSEvents updates -> local.bin; /Volumes/* and cloud folders -> mounted.bin (see `run` below)
+//!  * NTFS drives (Windows): whole file table in seconds + live USN-journal updates (needs administrator) -> local.bin
 //!  * other drives (Google Drive "G:", USB sticks, FAT...): folder walk, repeated every N minutes or on demand -> mounted.bin
 //!  * cloud accounts through their APIs -> cloud.bin
 use crate::settings::Settings;
+#[cfg(windows)]
 use ev_index::Index;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-// ------------------------------------------------------------------ low-resource helpers
-fn ft(f: windows::Win32::Foundation::FILETIME) -> u64 { ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64 }
-/// Whole-PC CPU load over a short window, in percent.
-pub fn cpu_percent() -> u32 {
-    use windows::Win32::Foundation::FILETIME;
-    use windows::Win32::System::Threading::GetSystemTimes;
-    let sample = || {
-        let (mut i, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-        unsafe { let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)); }
-        (ft(i), ft(k) + ft(u))
-    };
-    let (i1, t1) = sample();
-    std::thread::sleep(Duration::from_millis(700));
-    let (i2, t2) = sample();
-    let dt = t2.saturating_sub(t1);
-    if dt == 0 { 0 } else { (100u64.saturating_sub(i2.saturating_sub(i1) * 100 / dt)) as u32 }
-}
-/// Why background work should wait right now (None = the PC is calm).
-pub fn busy_reason(cpu_limit: u32) -> Option<String> {
-    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    unsafe {
-        let mut p = SYSTEM_POWER_STATUS::default();
-        if GetSystemPowerStatus(&mut p).is_ok() {
-            if p.SystemStatusFlag == 1 { return Some("Paused: battery saver is on".into()); }
-            if p.ACLineStatus == 0 && p.BatteryLifePercent <= 20 { return Some("Paused: battery is low".into()); }
-        }
-        let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        if GlobalMemoryStatusEx(&mut m).is_ok() && m.dwMemoryLoad >= 90 { return Some("Paused: PC is low on memory".into()); }
-    }
-    let c = cpu_percent();
-    if c >= cpu_limit { return Some(format!("Paused: PC is busy ({c}% CPU)")); }
-    None
-}
+// ------------------------------------------------------------------ low-resource helpers (platform specific parts live in plat)
+pub use crate::plat::{background_mode, busy_reason, trim_memory};
+/// Bumped each time the window asks for a re-scan (macOS indexer; several threads compare against it).
+pub(crate) static RESCAN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn set_waiting(label: &str) {
     let old = read_status();
     write_status(false, old.last, 0, old.last_secs, label);
@@ -49,16 +23,17 @@ fn set_waiting(label: &str) {
 /// Block until the PC is calm (or an explicit re-scan is requested, or a 3 h cap passes). Not used for the first scan.
 fn wait_until_calm() {
     let t0 = Instant::now();
+    let gen0 = RESCAN_GEN.load(std::sync::atomic::Ordering::SeqCst);
     loop {
         let s = Settings::load();
-        if !s.pause_busy || flag("rescan.flag").exists() || t0.elapsed() > Duration::from_secs(3 * 3600) { break; }
+        if !s.pause_busy || flag("rescan.flag").exists() || RESCAN_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen0 || t0.elapsed() > Duration::from_secs(3 * 3600) { break; }
         match busy_reason(s.busy_cpu) {
             None => break,
             Some(r) => {
                 set_waiting(&r);
                 for _ in 0..40 {
                     std::thread::sleep(Duration::from_millis(500));
-                    if flag("rescan.flag").exists() { break; }
+                    if flag("rescan.flag").exists() || RESCAN_GEN.load(std::sync::atomic::Ordering::SeqCst) != gen0 { break; }
                 }
             }
         }
@@ -66,17 +41,6 @@ fn wait_until_calm() {
     let old = read_status();
     if old.label.starts_with("Paused") { write_status(old.scanning, old.last, old.started, old.last_secs, ""); }
 }
-/// Hand unused memory pages back to Windows (they stay cached, so they come back instantly if needed).
-pub fn trim_memory() {
-    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
-    unsafe { let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
-}
-/// Low CPU / disk / memory priority for periodic work, so the PC stays responsive.
-fn background_mode(on: bool) {
-    use windows::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, PROCESS_MODE_BACKGROUND_BEGIN, PROCESS_MODE_BACKGROUND_END};
-    unsafe { let _ = SetPriorityClass(GetCurrentProcess(), if on { PROCESS_MODE_BACKGROUND_BEGIN } else { PROCESS_MODE_BACKGROUND_END }); }
-}
-
 pub fn local_path() -> PathBuf { ev_cloud::data_dir().join("local.bin") }
 pub fn mounted_path() -> PathBuf { ev_cloud::data_dir().join("mounted.bin") }
 pub fn cloud_path() -> PathBuf { ev_cloud::data_dir().join("cloud.bin") }
@@ -123,6 +87,7 @@ pub fn read_status() -> Status {
     Status { scanning: v["scanning"].as_bool().unwrap_or(false), last: v["last"].as_i64().unwrap_or(0), started: v["started"].as_i64().unwrap_or(0), last_secs: v["last_secs"].as_i64().unwrap_or(0), label: v["label"].as_str().unwrap_or("").to_string() }
 }
 
+#[cfg(windows)]
 fn fixed_drives() -> Vec<char> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -132,6 +97,7 @@ fn fixed_drives() -> Vec<char> {
     }).collect()
 }
 
+#[cfg(windows)]
 pub fn run() {
     let walk: Arc<Mutex<Option<Vec<char>>>> = Arc::new(Mutex::new(None));
 
@@ -229,6 +195,13 @@ pub fn run() {
         if !flag("rebuild.flag").exists() { wait_until_calm(); }
     }
 }
+
+
+#[cfg(target_os = "macos")]
+#[path = "daemon_mac.rs"]
+mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::run;
 
 pub fn sync_cloud() -> Vec<String> {
     let mut log = Vec::new();

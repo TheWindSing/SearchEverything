@@ -1,7 +1,9 @@
 ; Search Everything (powered by Rust) - installer (Inno Setup 6).  Needs admin once: the background indexer runs elevated (scheduled task)
 ; so it can read the NTFS file table and follow changes live, like the original Everything service.
 #define AppName "Search Everything"
-#define AppVer "0.5.2"
+#ifndef AppVer
+  #define AppVer "0.6.0"
+#endif
 #define Publisher "Dr. Ahmed Mortuza Saleque"
 #define Task "Everything Rust Indexer"
 
@@ -31,6 +33,7 @@ WizardStyle=modern
 
 [Files]
 Source: "target\release\EverythingRust.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\EverythingRust.exe"
@@ -54,11 +57,18 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "schtasks.exe"; Parameters: "/Create /F /TN ""{#Task}"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\EverythingRust.exe\"" --daemon"""; Flags: runhidden; StatusMsg: "Registering the background indexer..."
 Filename: "schtasks.exe"; Parameters: "/Run /TN ""{#Task}"""; Flags: runhidden
 Filename: "{app}\EverythingRust.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
+; after an update from inside the program: open the new version again, as the normal user
+Filename: "{app}\EverythingRust.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallRun]
 Filename: "schtasks.exe"; Parameters: "/End /TN ""{#Task}"""; Flags: runhidden; RunOnceId: "EndTask"
 Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""{#Task}"""; Flags: runhidden; RunOnceId: "DelTask"
 Filename: "taskkill.exe"; Parameters: "/F /IM EverythingRust.exe"; Flags: runhidden; RunOnceId: "Kill"
+
+[UninstallDelete]
+; the optional AI engine, model and index (never the user's own files)
+Type: filesandordirs; Name: "{localappdata}\SearchEverything\ai"
+Type: dirifempty; Name: "{localappdata}\SearchEverything"
 
 [Code]
 function InitializeSetup(): Boolean;

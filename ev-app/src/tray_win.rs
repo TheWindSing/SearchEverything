@@ -104,3 +104,10 @@ fn run(hotkey: bool) {
         }
     }
 }
+
+// ---- API parity with the macOS menu-bar module
+pub fn init(_ctx: &eframe::egui::Context, _show_icon: bool, _hotkey: bool) {}
+pub fn take_about() -> bool { false }
+pub fn take_prefs() -> bool { false }
+pub fn take_quit() -> bool { false }
+pub fn take_shown() -> bool { false }

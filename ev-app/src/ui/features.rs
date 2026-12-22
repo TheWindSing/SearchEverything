@@ -52,12 +52,8 @@ fn strip_tags(s: &str) -> String {
 
 fn file_contains(path: &str, needle: &str) -> bool {
     use std::io::Read;
-    use std::os::windows::fs::MetadataExt;
     // never touch cloud placeholders: reading them would download the file
-    match std::fs::metadata(path) {
-        Ok(m) if m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) == 0 => {}
-        _ => return false,
-    }
+    if crate::plat::is_cloud_placeholder(path) { return false; }
     let ext = path.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
     if matches!(ext.as_str(), "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp") {
         let Ok(f) = std::fs::File::open(path) else { return false };
@@ -213,7 +209,7 @@ fn walk(root: &str) -> Map<String, u64> {
             if m.is_dir() {
                 stack.push(p);
             } else {
-                let rel = p.to_string_lossy()[base..].trim_start_matches('\\').to_lowercase();
+                let rel = p.to_string_lossy()[base..].trim_start_matches(ev_index::SEP).to_lowercase();
                 out.insert(rel, m.len());
             }
             if out.len() > 2_000_000 {

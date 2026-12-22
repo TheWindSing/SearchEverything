@@ -37,6 +37,16 @@ The chips under the search box limit results to audio, compressed, documents, ex
 
 ![](screenshots/03-filters.png)
 
+## Dashboard and colours
+
+Every file type has its own colour in the list, the filters and the dashboard. Open the dashboard with its tab or Ctrl+D (Cmd+D on a Mac). Click a type to list its files.
+
+![](screenshots/07-dashboard.png)
+
+## AI search (Windows, optional)
+
+Click **AI** in the search box (Ctrl+J) and describe the file. Setup and limits: [AI-SEARCH.md](AI-SEARCH.md).
+
 ## Tabs
 
 `+` or Ctrl+T opens a new search tab; Ctrl+Shift+W closes it. Tabs and their searches are restored the next time you start.
@@ -75,7 +85,7 @@ Shows the selected file's size, date, location and source (This PC, Google Drive
 
 ![](screenshots/05-options.png)
 
-* **General:** tray icon, close/minimise to tray, global hotkey, start with Windows.
+* **General:** tray icon, close/minimise to tray, global hotkey, start with Windows, daily check for a new version.
 * **Search:** defaults for case, word, path and regex.
 * **View:** status bar, filter chips, details pane, text size, theme.
 * **Indexes:** automatic re-scan of non-NTFS drives, pause while the PC is busy, free the index from memory while hidden, force a full rebuild.

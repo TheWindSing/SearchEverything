@@ -8,4 +8,5 @@ name = "ev"
 path = "src/main.rs"
 [dependencies]
 ev-index = { path = "../ev-index" }
+[target.'cfg(windows)'.dependencies]
 ev-ntfs = { path = "../ev-ntfs" }

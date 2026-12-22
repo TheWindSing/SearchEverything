@@ -5,8 +5,17 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Key, M
 use ev_index::{Index, Opts, DIR, SIZE_UNKNOWN};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::{channel, Receiver, Sender};
+#[cfg(windows)]
+mod ai_view;
+#[cfg(not(windows))]
+#[path = "ui/ai_none.rs"]
+mod ai_view;
+mod dash;
+mod update_view;
 mod dialogs;
 mod features;
+use ai_view::*;
+use dash::*;
 use dialogs::*;
 use features::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,30 +43,20 @@ fn src_color(i: u8) -> Color32 { match i { 1 => Color32::from_rgb(26, 115, 232),
 
 const COLS: [&str; 5] = ["Name", "Path", "Size", "Date Modified", "Source"];
 
-pub fn message(text: &str) {
-    use windows::core::PCWSTR;
-    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_OK};
-    let t: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-    let c: Vec<u16> = "Search Everything".encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        MessageBoxW(None, PCWSTR(t.as_ptr()), PCWSTR(c.as_ptr()), MB_OK);
-    }
-}
-fn open_url(u: &str) {
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]).spawn();
-}
+pub fn message(text: &str) { crate::plat::message(text) }
+fn open_url(u: &str) { crate::plat::open_url(u) }
 
 const FILTERS: [(&str, &str); 10] = [
     ("Everything", ""),
     ("Audio", "ext:aac;ac3;aif;aifc;aiff;au;cda;dts;fla;flac;it;m1a;m2a;m3u;m4a;mid;midi;mka;mod;mp2;mp3;mpa;ogg;ra;rmi;snd;spc;umx;voc;wav;wma;xm"),
     ("Compressed", "ext:7z;ace;arj;bz2;cab;gz;gzip;jar;r00;r01;r02;r03;r04;rar;tar;tgz;z;zip"),
     ("Document", "ext:c;cc;chm;cpp;csv;cxx;doc;docm;docx;dot;dotm;dotx;h;hpp;htm;html;hxx;ini;java;lua;mht;mhtml;ods;odt;odp;pdf;potx;potm;ppam;ppsm;ppsx;pps;ppt;pptm;pptx;rtf;sldm;sldx;thmx;txt;vsd;vsdm;vsdx;vst;vstm;vstx;wbk;wps;wri;xlam;xls;xlsb;xlsm;xlsx;xltm;xltx;xml"),
-    ("Executable", "ext:bat;cmd;exe;msi;scr"),
+    ("Executable", os!("ext:bat;cmd;exe;msi;scr", "ext:app;command;dmg;pkg;sh;exe;msi")),
     ("Folder", "dir:"),
     ("Picture", "ext:ani;bmp;gif;ico;jpe;jpeg;jpg;pcx;png;psd;tga;tif;tiff;webp;wmf"),
     ("Video", "ext:3g2;3gp;3gp2;3gpp;amr;asf;avi;bdmv;bik;d2v;divx;drc;dsa;dsm;dss;dsv;evo;f4v;flc;fli;flic;flv;hdmov;ifo;ivf;m1v;m2p;m2t;m2ts;m2v;m4b;m4p;m4v;mkv;mp2v;mp4;mpe;mpeg;mpg;mpls;mpv2;mpv4;mov;mts;ogm;ogv;pss;pva;qt;ram;ratdvd;rm;rmm;rmvb;roq;rpm;smil;smk;swf;tp;tpr;ts;vob;vp6;webm;wm;wmp;wmv"),
     ("Cloud drives", "cloud:"),
-    ("This PC only", "local:"),
+    (os!("This PC only", "This Mac only"), "local:"),
 ];
 
 struct Src {
@@ -85,6 +84,7 @@ enum Tab {
     View,
     Indexes,
     Cloud,
+    Ai,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Help {
@@ -93,9 +93,13 @@ enum Help {
     About,
 }
 
+/// AI search is available in this build.
+const AI: bool = cfg!(windows);
+
 enum Act {
     NewWindow,
     Export,
+    #[cfg(windows)]
     RunAdmin,
     Hide,
     Exit,
@@ -130,6 +134,10 @@ enum Act {
     CloseTab(usize),
     SwitchTab(usize),
     Compare,
+    Dashboard,
+    AiToggle,
+    CheckUpdate,
+    Update,
     Details,
     Props,
     Shortcuts,
@@ -189,6 +197,13 @@ struct App {
     select_all: bool,
     fuzzy: bool,
     ctx_clone: Option<egui::Context>,
+    dash: Dash,
+    ai: Ai,
+    up: crate::update::Handle,
+    up_asked: bool,
+    up_timer: Instant,
+    kmap: ev_index::KindMap,
+    dash_q: String,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Confirm { Rebuild, Exit }
@@ -200,15 +215,10 @@ fn f(s: f32) -> FontId {
 
 fn setup(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::empty();
-    let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    let load = |file: &str| std::fs::read(format!("{win}\\Fonts\\{file}")).ok();
-    let mut fam = vec![];
-    for (key, file) in [("ui", "segoeui.ttf"), ("sym", "seguisym.ttf")] {
-        if let Some(d) = load(file) {
-            fonts.font_data.insert(key.into(), std::sync::Arc::new(egui::FontData::from_owned(d)));
-            fam.push(key.to_string());
-        }
-    }
+    let fam = crate::plat::load_fonts(&mut fonts);
+    let mut semi = fam.clone();
+    if fonts.font_data.contains_key("sbf") { semi.insert(0, "sbf".into()); }
+    fonts.families.insert(FontFamily::Name("sb".into()), semi);
     fonts.families.insert(FontFamily::Proportional, fam.clone());
     fonts.families.insert(FontFamily::Monospace, fam);
     ctx.set_fonts(fonts);
@@ -256,29 +266,9 @@ fn apply_theme(ctx: &egui::Context) {
     });
 }
 
-fn set_startup(on: bool) {
-    use std::os::windows::process::CommandExt;
-    if let Ok(e) = std::env::current_exe() {
-        let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-        let mut c = std::process::Command::new("reg");
-        if on {
-            c.args(["add", key, "/v", "EverythingRust", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", e.display()), "/f"]);
-        } else {
-            c.args(["delete", key, "/v", "EverythingRust", "/f"]);
-        }
-        let _ = c.creation_flags(0x0800_0000).spawn();
-    }
-}
+fn set_startup(on: bool) { crate::plat::set_startup(on) }
 
-fn tz_offset() -> i64 {
-    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-    unsafe {
-        let mut t = TIME_ZONE_INFORMATION::default();
-        let id = GetTimeZoneInformation(&mut t);
-        let bias = t.Bias + if id == 2 { t.DaylightBias } else { t.StandardBias };
-        -(bias as i64) * 60
-    }
-}
+fn tz_offset() -> i64 { crate::plat::tz_offset() }
 fn fmt_local(t: i64, off: i64) -> String {
     if t <= 0 {
         return String::new();
@@ -397,6 +387,13 @@ impl App {
             select_all: false,
             fuzzy: false,
             ctx_clone: Some(cc.egui_ctx.clone()),
+            dash: Dash::default(),
+            ai: Ai::default(),
+            up: Default::default(),
+            up_asked: false,
+            up_timer: Instant::now(),
+            kmap: Default::default(),
+            dash_q: String::new(),
         };
         Index::clean_cache(&ev_cloud::data_dir().join("cache"));
         if !a.settings.tabs.is_empty() {
@@ -405,7 +402,9 @@ impl App {
             a.query = a.tabs[a.cur_tab].0.clone();
         }
         if a.settings.show_tray && std::env::args().any(|x| x == "--background") { a.hidden = true; a.unloaded = true; }
-        if !a.settings.welcomed {
+        let testing = std::env::args().any(|x| x == "--shot") || std::env::var_os("EV_TEST").is_some();
+        if !testing { keep_fresh(); }
+        if !a.settings.welcomed && !testing {
             a.settings.startup = true;
             set_startup(true);
         }
@@ -421,6 +420,13 @@ impl App {
                 match k {
                     "dark" => { a.settings.dark = true; DARK.store(true, Ordering::Relaxed); apply_theme(&cc.egui_ctx); }
                     "nowelcome" => a.welcome = false,
+                    "dash" => { a.welcome = false; a.dash.on = true; a.dash_q = a.query.clone(); }
+                    "ai" => { a.welcome = false; a.ai.on = true; }
+                    "aiprompt" => { a.welcome = false; a.ai.prompt = true; }
+                    "update" => { let mut u = a.up.lock().unwrap(); u.release = Some(crate::update::Release::sample()); u.state = crate::update::State::Available; }
+                    "general" => { a.welcome = false; a.options = Some(Tab::General); }
+                    "aioptions" => { a.welcome = false; a.options = Some(Tab::Ai); }
+                    "aigo" => { a.welcome = false; a.options = Some(Tab::Ai); a.ai_download(true); }
                     "about" => { a.welcome = false; a.help = Some(Help::About) }
                     "syntax" => { a.welcome = false; a.help = Some(Help::Syntax) }
                     "shortcuts" => { a.welcome = false; a.shortcuts = true }
@@ -494,7 +500,7 @@ impl App {
         self.cjob = None;
         self.fuzzy = false;
         if let Some(t) = cterm {
-            let cands: Vec<((u8, u32), String)> = self.hits.iter().filter(|h| h.0 != 2 && self.srcs[h.0 as usize].ix.entries[h.1 as usize].flags & (DIR | ev_index::ONLINE) == 0).map(|h| (h, self.srcs[h.0 as usize].ix.path(h.1))).filter(|(_, p)| !p.contains("\\My Drive\\") && !p.contains("\\Shared drives\\") && !p.contains("\\Google Drive\\")).take(40_000).collect();
+            let cands: Vec<((u8, u32), String)> = self.hits.iter().filter(|h| h.0 != 2 && self.srcs[h.0 as usize].ix.entries[h.1 as usize].flags & (DIR | ev_index::ONLINE) == 0).map(|h| (h, self.srcs[h.0 as usize].ix.path(h.1))).filter(|(_, p)| !p.contains(os!(os!("\\Google Drive\\", "\\My Drive\\"), "/My Drive/")) && !p.contains(os!("\\Shared drives\\", "/Shared drives/")) && !p.contains("\\My Drive\\")).take(40_000).collect();
             self.cjob = Some(start_content(cands, t, self.ctx_clone.clone().expect("ctx")));
             self.hits.clear();
         } else if self.hits.is_empty() && fuzzy_ok(&self.query) {
@@ -554,7 +560,7 @@ impl App {
                 mt = t;
             }
         }
-        let parent = path.rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_default();
+        let parent = ev_index::parent_of(&path).to_string();
         (ix.name(&e).to_string(), parent, size, mt, e.flags & DIR != 0, e.source)
     }
     fn full_path(&self, h: (u8, u32)) -> String {
@@ -563,7 +569,7 @@ impl App {
 
     fn icon(&mut self, ctx: &egui::Context, name: &str, dir: bool, local: bool, path: &str) -> Option<egui::TextureHandle> {
         let ext = name.rsplit_once('.').map(|x| x.1.to_lowercase()).unwrap_or_default();
-        let per_file = local && !dir && matches!(ext.as_str(), "exe" | "ico" | "lnk" | "scr" | "cur");
+        let per_file = local && matches!(ext.as_str(), "app" | "exe" | "ico" | "icns" | "lnk" | "dmg" | "pkg" | "prefpane");
         let key = if dir { "<dir>".to_string() } else if per_file { path.to_string() } else { format!(".{ext}") };
         if let Some(t) = self.textures.get(&key) {
             return t.clone();
@@ -583,11 +589,7 @@ impl App {
             return;
         }
         let p = ix.path(h.1);
-        if parent {
-            let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{p}")).spawn();
-        } else {
-            let _ = std::process::Command::new("explorer.exe").arg(&p).spawn();
-        }
+        if parent { crate::plat::reveal(&p); } else { crate::plat::open_path(&p); }
     }
 
     fn selected(&self) -> Vec<(u8, u32)> {
@@ -596,7 +598,7 @@ impl App {
     }
 
     fn names_of(&self, f: impl Fn(&Self, (u8, u32)) -> Option<String>) -> String {
-        self.selected().into_iter().filter_map(|h| f(self, h)).collect::<Vec<_>>().join("\r\n")
+        self.selected().into_iter().filter_map(|h| f(self, h)).collect::<Vec<_>>().join(if cfg!(windows) { "\r\n" } else { "\n" })
     }
 
     fn act(&mut self, ctx: &egui::Context, a: Act) {
@@ -607,6 +609,7 @@ impl App {
                 }
             }
             Act::Export => self.export(),
+            #[cfg(windows)]
             Act::RunAdmin => {
                 if let Ok(e) = std::env::current_exe() {
                     let _ = std::process::Command::new("powershell")
@@ -627,7 +630,7 @@ impl App {
                 self.toast("Copied full path");
             }
             Act::CopyPath => {
-                let t = self.names_of(|s, h| Some(s.full_path(h).rsplit_once('\\').map(|x| x.0.to_string()).unwrap_or_default()));
+                let t = self.names_of(|s, h| Some(ev_index::parent_of(&s.full_path(h)).to_string()));
                 ctx.copy_text(t);
                 self.toast("Copied path");
             }
@@ -710,7 +713,7 @@ impl App {
                 self.bm_focus = true;
             }
             Act::Organize => self.bm_org = true,
-            Act::Filter(i) => self.filter = i,
+            Act::Filter(i) => { self.filter = i; self.dash.on = false; }
             Act::Help(h) => self.help = Some(h),
             Act::Sort(c) => {
                 self.sort.0 = c;
@@ -757,6 +760,10 @@ impl App {
             Act::CloseTab(i) => self.close_tab(i),
             Act::SwitchTab(i) => self.switch_tab(i),
             Act::Compare => self.start_compare(ctx),
+            Act::CheckUpdate => { self.up_asked = true; self.settings.update_skip.clear(); let c = ctx.clone(); crate::update::start_check(&self.up, move || c.request_repaint()); }
+            Act::Update => self.update_now(ctx),
+            Act::AiToggle => if AI { self.ai_toggle() },
+            Act::Dashboard => { self.dash.on = !self.dash.on; self.dash_q = self.query.clone(); }
             Act::Details => {
                 self.settings.details = !self.settings.details;
                 self.settings.save();
@@ -820,10 +827,10 @@ impl App {
         self.toasts.push((t.to_string(), Instant::now()));
     }
     fn any_dialog(&self) -> bool {
-        self.cmp.is_some() || self.help.is_some() || self.bm_add.is_some() || self.bm_org || self.options.is_some() || self.confirm.is_some() || self.props.is_some() || self.shortcuts || self.welcome
+        self.cmp.is_some() || self.help.is_some() || self.bm_add.is_some() || self.bm_org || self.options.is_some() || self.confirm.is_some() || self.props.is_some() || self.shortcuts || self.welcome || self.ai.prompt
     }
     fn close_dialogs(&mut self) {
-        self.cmp = None; self.help = None; self.bm_add = None; self.bm_org = false; self.options = None; self.confirm = None; self.props = None; self.shortcuts = false;
+        self.cmp = None; self.help = None; self.bm_add = None; self.bm_org = false; self.options = None; self.confirm = None; self.props = None; self.shortcuts = false; self.ai.prompt = false;
         if self.welcome { self.welcome = false; self.settings.welcomed = true; self.settings.save(); }
     }
     fn hide(&mut self, ctx: &egui::Context) {
@@ -849,7 +856,7 @@ impl App {
                 let ix = &self.srcs[h.0 as usize].ix;
                 let e = &ix.entries[h.1 as usize];
                 let full = ix.path(h.1);
-                let par = full.rsplit_once('\\').map(|x| x.0).unwrap_or("");
+                let par = ev_index::parent_of(&full);
                 s.push_str(&format!("\"{}\",\"{}\",{},{}\r\n", ix.name(e).replace('"', "\"\""), par.replace('"', "\"\""), e.size(), fmt_local(e.mtime(), self.tz)));
             }
             std::fs::write(p, s).ok();
@@ -882,10 +889,17 @@ fn mc(ui: &mut Ui, on: &mut bool, text: &str, sc: &str) -> bool {
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] { bg().to_normalized_gamma_f32() }
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         let ctx = &ctx;
         self.poll_sources();
+        self.ai_poll(ctx);
+        self.update_poll(ctx);
+        if tray::take_about() { self.welcome = false; self.help = Some(Help::About); }
+        if tray::take_prefs() { self.welcome = false; self.options = Some(Tab::General); }
+        if tray::take_quit() { self.act(&ctx, Act::Exit); }
+        if tray::take_shown() { self.hidden = false; self.focus_search = true; self.select_all = true; }
         let mut cdone = false;
         if let Some(j) = &self.cjob {
             while let Ok(b) = j.rx.try_recv() {
@@ -923,7 +937,7 @@ impl eframe::App for App {
         }
         if let Some(path) = self.shot.clone() {
             ctx.request_repaint();
-            if self.frames == 150 {
+            if self.frames == std::env::var("EV_TEST_FRAMES").ok().and_then(|x| x.parse().ok()).unwrap_or(150) {
                 let cb = egui::ScreenshotCallback::new(move |im| {
                     let (w, h) = (im.width() as u32, im.height() as u32);
                     let mut out = Vec::new();
@@ -999,6 +1013,12 @@ impl eframe::App for App {
                 acts.push(Act::Hide);
             }
         }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::D)) {
+            acts.push(Act::Dashboard);
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::J)) {
+            acts.push(Act::AiToggle);
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::T)) {
             acts.push(Act::NewTab);
         }
@@ -1038,7 +1058,7 @@ impl eframe::App for App {
             acts.push(Act::Export);
         }
         let n_rows = self.rows().len();
-        let (up, down, pgup, pgdn, home, end) = ctx.input_mut(|i| {
+        let (up, down, pgup, pgdn, home, end) = if self.ai.on && !self.dash.on { Default::default() } else { ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -1047,7 +1067,7 @@ impl eframe::App for App {
                 i.consume_key(Modifiers::CTRL, Key::Home),
                 i.consume_key(Modifiers::CTRL, Key::End),
             )
-        });
+        }) };
         let shift = ctx.input(|i| i.modifiers.shift);
         if n_rows > 0 && (up || down || pgup || pgdn || home || end) {
             let cur = self.sel.iter().next_back().copied();
@@ -1075,55 +1095,60 @@ impl eframe::App for App {
             self.scroll_to = Some(nxt);
         }
 
-        if self.key() != self.last_key {
+        if !self.ai.on && self.key() != self.last_key {
             self.run_search();
         }
+        // typing leaves the dashboard
+        if self.dash.on && self.query != self.dash_q { self.dash.on = false; }
 
         // ---------------------------------------------------------------- menu bar
         egui::Panel::top("menubar").exact_size(26.0 * fscale().max(1.0)).frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::symmetric(2, 0))).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "New Tab", "Ctrl+T", true) {
+                    if mi(ui, "New Tab", os!("Ctrl+T", "Cmd+T"), true) {
                         acts.push(Act::NewTab);
                     }
-                    if mi(ui, "Close Tab", "Ctrl+Shift+W", true) {
+                    if mi(ui, "Close Tab", os!("Ctrl+Shift+W", "Cmd+Shift+W"), true) {
                         acts.push(Act::CloseTab(self.cur_tab));
                     }
-                    if mi(ui, "New Search Window", "Ctrl+N", true) {
+                    if mi(ui, "New Search Window", os!("Ctrl+N", "Cmd+N"), true) {
                         acts.push(Act::NewWindow);
                     }
                     ui.separator();
-                    mi(ui, "Open File List...", "Ctrl+O", false);
+                    mi(ui, "Open File List...", os!("Ctrl+O", "Cmd+O"), false);
                     mi(ui, "Close File List", "", false);
                     ui.separator();
-                    if mi(ui, "Export...", "Ctrl+E", true) {
+                    if mi(ui, "Export...", os!("Ctrl+E", "Cmd+E"), true) {
                         acts.push(Act::Export);
                     }
                     ui.separator();
-                    if mi(ui, "Run as Administrator", "", true) {
-                        acts.push(Act::RunAdmin);
+                    #[cfg(windows)]
+                    {
+                        if mi(ui, "Run as Administrator", "", true) {
+                            acts.push(Act::RunAdmin);
+                        }
+                        ui.separator();
                     }
-                    ui.separator();
-                    if mi(ui, "Close", "Ctrl+W", true) {
+                    if mi(ui, "Close", os!("Ctrl+W", "Cmd+W"), true) {
                         acts.push(Act::Hide);
                     }
-                    if mi(ui, "Exit", "Ctrl+Q", true) {
+                    if mi(ui, "Exit", os!("Ctrl+Q", "Cmd+Q"), true) {
                         acts.push(Act::Exit);
                     }
                 });
                 ui.menu_button("Edit", |ui| {
                     ui.set_min_width(260.0);
-                    mi(ui, "Cut", "Ctrl+X", false);
-                    if mi(ui, "Copy", "Ctrl+C", true) {
+                    mi(ui, "Cut", os!("Ctrl+X", "Cmd+X"), false);
+                    if mi(ui, "Copy", os!("Ctrl+C", "Cmd+C"), true) {
                         acts.push(Act::CopyFull);
                     }
-                    mi(ui, "Paste", "Ctrl+V", false);
+                    mi(ui, "Paste", os!("Ctrl+V", "Cmd+V"), false);
                     ui.separator();
-                    if mi(ui, "Select All", "Ctrl+A", true) {
+                    if mi(ui, "Select All", os!("Ctrl+A", "Cmd+A"), true) {
                         acts.push(Act::SelectAll);
                     }
-                    if mi(ui, "Invert Selection", "Ctrl+Shift+I", true) {
+                    if mi(ui, "Invert Selection", os!("Ctrl+Shift+I", "Cmd+Shift+I"), true) {
                         acts.push(Act::Invert);
                     }
                     ui.separator();
@@ -1145,8 +1170,16 @@ impl eframe::App for App {
                     if mc(ui, &mut self.settings.show_filter, "Filter Bar", "") {
                         acts.push(Act::Toggled);
                     }
+                    let mut db = self.dash.on;
+                    if mc(ui, &mut db, "Dashboard", os!("Ctrl+D", "Cmd+D")) {
+                        acts.push(Act::Dashboard);
+                    }
+                    let mut ai = self.ai.on;
+                    if AI && mc(ui, &mut ai, "AI Search", "Ctrl+J") {
+                        acts.push(Act::AiToggle);
+                    }
                     let mut dt = self.settings.details;
-                    if mc(ui, &mut dt, "Details Pane", "Alt+P") {
+                    if mc(ui, &mut dt, "Details Pane", os!("Alt+P", "Option+P")) {
                         acts.push(Act::Details);
                     }
                     ui.menu_button("Theme", |ui| {
@@ -1160,30 +1193,30 @@ impl eframe::App for App {
                     }
                     ui.separator();
                     ui.menu_button("Window Size", |ui| {
-                        if mi(ui, "Small", "Alt+1", true) {
+                        if mi(ui, "Small", os!("Alt+1", "Option+1"), true) {
                             acts.push(Act::WinSize(700.0, 450.0));
                         }
-                        if mi(ui, "Medium", "Alt+2", true) {
+                        if mi(ui, "Medium", os!("Alt+2", "Option+2"), true) {
                             acts.push(Act::WinSize(1000.0, 650.0));
                         }
-                        if mi(ui, "Large", "Alt+3", true) {
+                        if mi(ui, "Large", os!("Alt+3", "Option+3"), true) {
                             acts.push(Act::WinSize(1400.0, 850.0));
                         }
                     });
                     ui.menu_button("Text Size", |ui| {
-                        if mi(ui, "Larger", "Ctrl+Shift+=", true) { acts.push(Act::Font(10)); }
-                        if mi(ui, "Smaller", "Ctrl+Shift+-", true) { acts.push(Act::Font(-10)); }
-                        if mi(ui, "Normal", "Ctrl+Shift+0", true) { acts.push(Act::Font(0)); }
+                        if mi(ui, "Larger", os!("Ctrl+Shift+=", "Cmd+Shift+="), true) { acts.push(Act::Font(10)); }
+                        if mi(ui, "Smaller", os!("Ctrl+Shift+-", "Cmd+Shift+-"), true) { acts.push(Act::Font(-10)); }
+                        if mi(ui, "Normal", os!("Ctrl+Shift+0", "Cmd+Shift+0"), true) { acts.push(Act::Font(0)); }
                         ui.label(egui::RichText::new(format!("Now {}%", self.settings.font_pct)).weak());
                     });
                     ui.menu_button("Zoom", |ui| {
-                        if mi(ui, "Zoom In", "Ctrl++", true) {
+                        if mi(ui, "Zoom In", os!("Ctrl++", "Cmd++"), true) {
                             acts.push(Act::Zoom(0.1));
                         }
-                        if mi(ui, "Zoom Out", "Ctrl+-", true) {
+                        if mi(ui, "Zoom Out", os!("Ctrl+-", "Cmd+-"), true) {
                             acts.push(Act::Zoom(-0.1));
                         }
-                        if mi(ui, "Reset", "Ctrl+0", true) {
+                        if mi(ui, "Reset", os!("Ctrl+0", "Cmd+0"), true) {
                             acts.push(Act::Zoom(0.0));
                         }
                     });
@@ -1220,7 +1253,7 @@ impl eframe::App for App {
                         acts.push(Act::FullScreen);
                     }
                     let mut top = self.settings.always_on_top;
-                    if mc(ui, &mut top, "Always on Top", "Ctrl+Shift+A") {
+                    if mc(ui, &mut top, "Always on Top", os!("Ctrl+Shift+A", "Cmd+Shift+A")) {
                         self.settings.always_on_top = top;
                         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
                         acts.push(Act::Toggled);
@@ -1228,17 +1261,17 @@ impl eframe::App for App {
                 });
                 ui.menu_button("Search", |ui| {
                     ui.set_min_width(260.0);
-                    if mc(ui, &mut self.settings.case, "Match Case", "Ctrl+I") {
+                    if mc(ui, &mut self.settings.case, "Match Case", os!("Ctrl+I", "Cmd+I")) {
                         acts.push(Act::Toggled);
                     }
-                    if mc(ui, &mut self.settings.word, "Match Whole Word", "Ctrl+B") {
+                    if mc(ui, &mut self.settings.word, "Match Whole Word", os!("Ctrl+B", "Cmd+B")) {
                         acts.push(Act::Toggled);
                     }
-                    if mc(ui, &mut self.settings.path, "Match Path", "Ctrl+U") {
+                    if mc(ui, &mut self.settings.path, "Match Path", os!("Ctrl+U", "Cmd+U")) {
                         acts.push(Act::Toggled);
                     }
-                    mi(ui, "\u{2003}  Match Diacritics", "Ctrl+M", false);
-                    if mc(ui, &mut self.settings.regex, "Enable Regex", "Ctrl+R") {
+                    mi(ui, "\u{2003}  Match Diacritics", os!("Ctrl+M", "Cmd+M"), false);
+                    if mc(ui, &mut self.settings.regex, "Enable Regex", os!("Ctrl+R", "Cmd+R")) {
                         acts.push(Act::Toggled);
                     }
                     ui.separator();
@@ -1255,10 +1288,10 @@ impl eframe::App for App {
                 });
                 ui.menu_button("Bookmarks", |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "Add to Bookmarks...", "Ctrl+D", true) {
+                    if mi(ui, "Add to Bookmarks...", "", true) {
                         acts.push(Act::AddBookmark);
                     }
-                    if mi(ui, "Organize Bookmarks...", "Ctrl+M", true) {
+                    if mi(ui, "Organize Bookmarks...", os!("Ctrl+M", "Cmd+M"), true) {
                         acts.push(Act::Organize);
                     }
                     ui.separator();
@@ -1270,7 +1303,7 @@ impl eframe::App for App {
                 });
                 ui.menu_button("Tools", |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "Options...", "Ctrl+P", true) {
+                    if mi(ui, "Options...", os!("Ctrl+P", "Cmd+P"), true) {
                         acts.push(Act::Options(Tab::General));
                     }
                     ui.separator();
@@ -1281,13 +1314,16 @@ impl eframe::App for App {
                         acts.push(Act::SyncCloud);
                     }
                     ui.separator();
+                    if mi(ui, "AI Search Settings...", "", true) {
+                        acts.push(Act::Options(Tab::Ai));
+                    }
                     if mi(ui, "Compare Two Folders...", "", true) {
                         acts.push(Act::Compare);
                     }
                     if mi(ui, "Find Duplicate Files", "", true) {
                         acts.push(Act::Dupes);
                     }
-                    if mi(ui, "Re-scan Drives Now", "Ctrl+F5", true) {
+                    if mi(ui, "Re-scan Drives Now", os!("Ctrl+F5", "Cmd+F5"), true) {
                         acts.push(Act::Rescan);
                     }
                     if mi(ui, "Rebuild Index...", "", true) {
@@ -1313,6 +1349,9 @@ impl eframe::App for App {
                         self.welcome = true;
                     }
                     ui.separator();
+                    if mi(ui, "Check for Updates...", "", true) {
+                        acts.push(Act::CheckUpdate);
+                    }
                     if mi(ui, "About Search Everything", "", true) {
                         acts.push(Act::Help(Help::About));
                     }
@@ -1320,10 +1359,23 @@ impl eframe::App for App {
             });
         });
 
+        self.update_bar(root, &mut acts);
         egui::Panel::top("tabs").exact_size(36.0 * fscale().max(1.0)).frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin { left: 12, right: 12, top: 8, bottom: 0 })).show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let n = self.tabs.len();
+                {
+                    let g = ui.painter().layout_no_wrap("Dashboard".into(), f(13.0), txt());
+                    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 42.0, 28.0), egui::Sense::click());
+                    let on = self.dash.on;
+                    ui.painter().rect_filled(r, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, if on { selbg() } else if resp.hovered() { hovbg() } else { chipbg() });
+                    for (j, (h, k)) in [(6.0, 0), (11.0, 4), (8.0, 2)].into_iter().enumerate() {
+                        let x = r.left() + 12.0 + j as f32 * 5.0;
+                        ui.painter().rect_filled(egui::Rect::from_min_max(pos2(x, r.center().y + 5.5 - h), pos2(x + 3.5, r.center().y + 5.5)), 1.0, kind_color(k));
+                    }
+                    ui.painter().text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, "Dashboard", f(13.0), if on { acc() } else { txt() });
+                    if resp.on_hover_text("Your files by type, size and activity").clicked() { acts.push(Act::Dashboard); }
+                }
                 for i in 0..n {
                     let title = if i == self.cur_tab { self.query.clone() } else { self.tabs[i].0.clone() };
                     let mut label: String = if title.trim().is_empty() { "New search".to_string() } else { title.chars().take(22).collect() };
@@ -1331,7 +1383,7 @@ impl eframe::App for App {
                     let g = ui.painter().layout_no_wrap(label.clone(), f(13.0), txt());
                     let w = g.size().x + if n > 1 { 40.0 } else { 24.0 };
                     let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), egui::Sense::click());
-                    let cur = i == self.cur_tab;
+                    let cur = i == self.cur_tab && !self.dash.on;
                     let fill = if cur { selbg() } else if resp.hovered() { hovbg() } else { chipbg() };
                     ui.painter().rect_filled(r, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, fill);
                     ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, &label, f(13.0), if cur { acc() } else { txt() });
@@ -1341,6 +1393,7 @@ impl eframe::App for App {
                     }
                     if resp.clicked() {
                         let on_x = n > 1 && resp.interact_pointer_pos().map_or(false, |p| xr.contains(p));
+                        self.dash.on = false;
                         acts.push(if on_x { Act::CloseTab(i) } else { Act::SwitchTab(i) });
                     }
                     if resp.middle_clicked() {
@@ -1350,7 +1403,7 @@ impl eframe::App for App {
                 let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::click());
                 if resp.hovered() { ui.painter().rect_filled(r, 8.0, hovbg()); }
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, "+", f(18.0), mut_());
-                if resp.on_hover_text("New tab (Ctrl+T)").clicked() {
+                if resp.on_hover_text(os!("New tab (Ctrl+T)", "New tab (Cmd+T)")).clicked() {
                     acts.push(Act::NewTab);
                 }
             });
@@ -1374,13 +1427,13 @@ impl eframe::App for App {
                         let c = ir.center() + vec2(-1.5, -1.5);
                         ui.painter().circle_stroke(c, 6.0, Stroke::new(1.8, mut_()));
                         ui.painter().line_segment([c + vec2(4.4, 4.4), c + vec2(9.0, 9.0)], Stroke::new(2.0, mut_()));
-                        let tw = (ui.available_width() - 30.0 - 6.0 - 4.0 * 34.0 - 14.0).max(60.0);
+                        let tw = (ui.available_width() - 30.0 - 6.0 - 4.0 * 34.0 - 14.0 - 56.0).max(60.0);
                         let r = ui.add_sized(
                             [tw, 30.0],
                             egui::TextEdit::singleline(&mut self.query)
                                 .id(id)
                                 .frame(egui::Frame::NONE)
-                                .hint_text(egui::RichText::new("Search files on this PC and in your cloud drives").color(mut_()))
+                                .hint_text(egui::RichText::new(if self.ai.on { "Describe what is in the file" } else { os!("Search files on this PC and in your cloud drives", "Search files on this Mac and in your cloud drives") }).color(mut_()))
                                 .font(f(15.0))
                                 .vertical_align(egui::Align::Center),
                         );
@@ -1409,11 +1462,27 @@ impl eframe::App for App {
                         } else {
                             ui.add_space(30.0);
                         }
-                        ui.add_space(6.0);
-                        toggled |= tbtn(ui, "Aa", &mut self.settings.case, "Match case (Ctrl+I)");
-                        toggled |= tbtn(ui, "ab", &mut self.settings.word, "Match whole word (Ctrl+B)");
-                        toggled |= tbtn(ui, "\\", &mut self.settings.path, "Match path (Ctrl+U)");
-                        toggled |= tbtn(ui, ".*", &mut self.settings.regex, "Regular expressions (Ctrl+R)");
+                        ui.add_space(2.0);
+                        if AI {
+                            let on = self.ai.on;
+                            let (r, resp) = ui.allocate_exact_size(vec2(46.0, 26.0), egui::Sense::click());
+                            let c = kind_color(6);
+                            ui.painter().rect(r, 13.0, if on { c } else if resp.hovered() { kind_tint(6) } else { Color32::TRANSPARENT }, Stroke::new(1.2, c), egui::StrokeKind::Inside);
+                            // a small four-pointed star
+                            let m = pos2(r.left() + 14.0, r.center().y);
+                            let ink = if on { if dk() { Color32::from_rgb(20, 14, 45) } else { Color32::WHITE } } else { c };
+                            for (dx, dy) in [(0.0f32, -5.0f32), (5.0, 0.0), (0.0, 5.0), (-5.0, 0.0)] {
+                                let s = if dx == 0.0 { vec2(1.5, 0.0) } else { vec2(0.0, 1.5) };
+                                ui.painter().add(egui::Shape::convex_polygon(vec![m + vec2(dx, dy), m + s, m - s], ink, Stroke::NONE));
+                            }
+                            ui.painter().text(pos2(r.left() + 22.0, r.center().y), Align2::LEFT_CENTER, "AI", f(13.0), if on { ink } else { txt() });
+                            if resp.on_hover_text("AI search: find files by what is in them (Ctrl+J)").clicked() { acts.push(Act::AiToggle); }
+                        }
+                        ui.add_space(2.0);
+                        toggled |= tbtn(ui, "Aa", &mut self.settings.case, os!("Match case (Ctrl+I)", "Match case (Cmd+I)"));
+                        toggled |= tbtn(ui, "ab", &mut self.settings.word, os!("Match whole word (Ctrl+B)", "Match whole word (Cmd+B)"));
+                        toggled |= tbtn(ui, "\\", &mut self.settings.path, os!("Match path (Ctrl+U)", "Match path (Cmd+U)"));
+                        toggled |= tbtn(ui, ".*", &mut self.settings.regex, os!("Regular expressions (Ctrl+R)", "Regular expressions (Cmd+R)"));
                     });
                 });
             if toggled {
@@ -1422,7 +1491,7 @@ impl eframe::App for App {
             }
         });
 
-        if self.settings.show_filter {
+        if self.settings.show_filter && (!self.ai.on || self.dash.on) {
             egui::Panel::top("filterbar").exact_size(46.0 * fscale().max(1.0)).frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 10 })).show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -1432,10 +1501,10 @@ impl eframe::App for App {
                         }
                         let label = match i {
                             0 => "All",
-                            9 => "This PC",
+                            9 => os!("This PC", "This Mac"),
                             _ => n,
                         };
-                        if chip(ui, label, self.filter == i) {
+                        if chip(ui, label, self.filter == i && !self.dash.on, filter_color(i)) {
                             acts.push(Act::Filter(i));
                         }
                     }
@@ -1444,13 +1513,13 @@ impl eframe::App for App {
         }
 
         let any_cloud = ev_cloud::PROVIDERS.iter().any(|(k, _, _)| ev_cloud::signed_in(k));
-        if !self.settings.banner_dismissed && !any_cloud && !self.welcome {
+        if !self.settings.banner_dismissed && !any_cloud && !self.welcome && !self.dash.on && !self.ai.on {
             egui::Panel::top("banner").exact_size(42.0).frame(egui::Frame::new().fill(selbg()).inner_margin(egui::Margin::symmetric(14, 6))).show(root, |ui| {
                 ui.horizontal_centered(|ui| {
                     let msg = if !self.srcs[1].ix.entries.is_empty() {
-                        "Google Drive on this PC is already searchable. Connect your accounts to also find online-only and shared files."
+                        os!("Google Drive on this PC is already searchable. Connect your accounts to also find online-only and shared files.", "Google Drive on this Mac is already searchable. Connect your accounts to also find online-only and shared files.")
                     } else {
-                        "Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this PC."
+                        os!("Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this PC.", "Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this Mac.")
                     };
                     ui.label(egui::RichText::new(msg).color(acc()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1473,7 +1542,9 @@ impl eframe::App for App {
                 let n = self.rows().len();
                 let count = if self.special.is_some() { format!("{} duplicate files", thousands(n)) } else { format!("{} object{}", thousands(n), if n == 1 { "" } else { "s" }) };
                 let count = if n == 0 && self.srcs.iter().any(|s| s.loading) { "Loading index...".to_string() } else if let Some(j) = &self.cjob { format!("Searching file contents {} / {}  -  {} found", thousands(j.done.load(Ordering::Relaxed).min(j.total)), thousands(j.total), thousands(n)) } else if self.fuzzy { format!("{count}  (similar names)") } else { count };
+                let count = if self.ai.on && !self.dash.on { format!("{} found by AI", thousands(self.ai.hits.len())) } else { count };
                 ui.painter().text(pos2(r.left(), cy), Align2::LEFT_CENTER, count, f(13.0), txt());
+                if self.ai.on && !self.dash.on && self.ai.st.state != "done" { ui.painter().text(pos2(r.left() + 220.0, cy), Align2::LEFT_CENTER, self.ai_status_text(), f(13.0), mut_()); }
                 let sel = self.selected();
                 let mid = if sel.is_empty() {
                     String::new()
@@ -1501,7 +1572,7 @@ impl eframe::App for App {
                     let busy = self.scan.scanning;
                     let txt_btn = if busy { "\u{27F3}  Scanning" } else { "\u{27F3}  Re-scan" };
                     let b = egui::Button::new(egui::RichText::new(txt_btn).size(13.0).strong().color(on_acc())).fill(if busy { mut_() } else { acc() }).corner_radius(14);
-                    if ui.add_sized([112.0, 24.0], b).on_hover_text("Re-scan Google Drive and other non-NTFS drives now (Ctrl+F5)").clicked() && !busy {
+                    if ui.add_sized([112.0, 24.0], b).on_hover_text(os!("Re-scan Google Drive and other non-NTFS drives now (Ctrl+F5)", "Re-scan external drives and cloud folders now (Cmd+F5)")).clicked() && !busy {
                         acts.push(Act::Rescan);
                     }
                     if busy {
@@ -1535,6 +1606,18 @@ impl eframe::App for App {
             });
         }
 
+        if self.dash.on {
+            self.dashboard(ctx, root, &mut acts);
+            self.dialogs(ctx, &mut acts);
+            for a in acts { self.act(ctx, a); }
+            return;
+        }
+        if self.ai.on {
+            self.ai_results(ctx, root);
+            self.dialogs(ctx, &mut acts);
+            for a in acts { self.act(ctx, a); }
+            return;
+        }
         // ---------------------------------------------------------------- details pane
         let first = self.selected().first().copied();
         let det = first.map(|h| (h, self.info(h)));
@@ -1544,7 +1627,7 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Details").strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Hide  \u{203a}").frame(false)).on_hover_text("Hide the details pane (Alt+P)").clicked() { acts.push(Act::Details); }
+                        if ui.add(egui::Button::new("Hide  \u{203a}").frame(false)).on_hover_text(os!("Hide the details pane (Alt+P)", "Hide the details pane (Option+P)")).clicked() { acts.push(Act::Details); }
                     });
                 });
                 ui.add_space(4.0);
@@ -1557,7 +1640,7 @@ impl eframe::App for App {
                     });
                 }
                 Some((h, (name, parent, size, mt, is_dir, src))) => {
-                    let full = if *src == 0 { format!("{}\\{}", parent, name) } else { String::new() };
+                    let full = if *src == 0 { ev_index::join(&parent, &name) } else { String::new() };
                     ui.horizontal(|ui| {
                         if let Some(t) = self.icon(ctx, name, *is_dir, *src == 0, &full) {
                             ui.image((t.id(), vec2(40.0, 40.0)));
@@ -1566,7 +1649,20 @@ impl eframe::App for App {
                     });
                     let ext = name.rsplit_once('.').map(|x| x.1.to_uppercase()).unwrap_or_default();
                     let kind = if *is_dir { "Folder".to_string() } else if ext.is_empty() { "File".to_string() } else { format!("{ext} file") };
-                    ui.label(egui::RichText::new(if nsel > 1 { format!("{kind}  \u{2022}  {nsel} items selected") } else { kind }).color(mut_()));
+                    ui.horizontal(|ui| {
+                        let k = self.kmap.of(name.as_bytes());
+                        egui::Frame::new().fill(if *is_dir { chipbg() } else { kind_tint(k) }).corner_radius(7).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if !*is_dir {
+                                    let (r, _) = ui.allocate_exact_size(vec2(9.0, 9.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(r.center(), 4.5, kind_color(k));
+                                }
+                                ui.label(egui::RichText::new(&kind).size(12.5));
+                            });
+                        });
+                        if nsel > 1 { ui.label(egui::RichText::new(format!("{nsel} items selected")).color(mut_())); }
+                    });
                     ui.add_space(8.0);
                     let bw = ui.available_width();
                     if ui.add_sized([bw, 32.0], egui::Button::new(egui::RichText::new("Open").color(on_acc())).fill(acc())).clicked() {
@@ -1602,14 +1698,14 @@ impl eframe::App for App {
                         }
                         kv(ui, "Date modified", fmt_local(*mt, self.tz));
                         kv(ui, "Location", parent.clone());
-                        kv(ui, "Source", ["This PC", "Google Drive", "OneDrive", "Dropbox"].get(*src as usize).copied().unwrap_or("").to_string());
+                        kv(ui, "Source", [os!("This PC", "This Mac"), "Google Drive", "OneDrive", "Dropbox"].get(*src as usize).copied().unwrap_or("").to_string());
                     });
                 }
                 }
             });
         } else {
             egui::Panel::right("details_handle").exact_size(26.0).frame(egui::Frame::new().fill(pane()).stroke(Stroke::new(1.0, lin())).inner_margin(egui::Margin::symmetric(2, 6))).show(root, |ui| {
-                if ui.add(egui::Button::new("\u{2039}").frame(false)).on_hover_text("Show the details pane (Alt+P)").clicked() { acts.push(Act::Details); }
+                if ui.add(egui::Button::new("\u{2039}").frame(false)).on_hover_text(os!("Show the details pane (Alt+P)", "Show the details pane (Option+P)")).clicked() { acts.push(Act::Details); }
             });
         }
 
@@ -1691,7 +1787,7 @@ impl eframe::App for App {
                 let (t1, t2) = if no_index {
                     ("Building your index".to_string(), "The first scan of your drives takes a minute. Results appear as soon as it is ready.".to_string())
                 } else if self.cjob.is_some() {
-                    ("Searching inside files".to_string(), "Matching files appear here as they are found. Only files stored on this PC are searched, never cloud placeholders.".to_string())
+                    ("Searching inside files".to_string(), os!("Matching files appear here as they are found. Only files stored on this PC are searched, never cloud placeholders.", "Matching files appear here as they are found. Only files stored on this Mac are searched, never cloud placeholders.").to_string())
                 } else if self.query.is_empty() {
                     ("Nothing to show".to_string(), "Pick a different filter above.".to_string())
                 } else {
@@ -1722,19 +1818,34 @@ impl eframe::App for App {
                     } else if resp.hovered() {
                         ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), 6.0, hovbg());
                     }
-                    let full = if src == 0 { format!("{}\\{}", parent, name) } else { String::new() };
+                    let full = if src == 0 { ev_index::join(&parent, &name) } else { String::new() };
                     for &(c, cx) in &xs {
                         let w = cw[c];
                         let p = ui.painter().with_clip_rect(egui::Rect::from_min_size(pos2(cx, rect.top()), vec2(w - 4.0, rh)));
                         let y = rect.center().y;
                         match c {
                             0 => {
+                                let kd = self.kmap.of(name.as_bytes());
+                                if !is_dir { p.rect_filled(egui::Rect::from_min_size(pos2(cx + 1.0, rect.top() + 4.0), vec2(4.0, rh - 8.0)), 2.0, kind_color(kd)); }
                                 if let Some(t) = self.icon(ctx, &name, is_dir, src == 0, &full) {
                                     let isz = (16.0 * fscale()).clamp(14.0, 32.0);
                                     p.image(t.id(), egui::Rect::from_min_size(pos2(cx + 8.0, y - isz / 2.0), vec2(isz, isz)), egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                                 }
+                                let mut pill = 0.0;
+                                if !is_dir && w > 190.0 {
+                                    if let Some((_, e)) = name.rsplit_once('.').filter(|(_, e)| !e.is_empty() && e.len() <= 6 && e.is_ascii()) {
+                                        let g = p.layout_no_wrap(e.to_uppercase(), f(10.5), txt());
+                                        let right = cx + w - if src != 0 { 40.0 } else { 12.0 };
+                                        let pr = egui::Rect::from_min_max(pos2(right - g.size().x - 12.0, y - g.size().y / 2.0 - 2.0), pos2(right, y + g.size().y / 2.0 + 2.0));
+                                        p.rect_filled(pr, 5.0, kind_tint(kd));
+                                        p.galley(pos2(pr.left() + 6.0, pr.top() + 2.0), g, txt());
+                                        pill = cx + w - pr.left() + 6.0;
+                                    }
+                                }
                                 let g = p.layout_job(name_job(&name, &terms, txt()));
+                                let p = p.with_clip_rect(egui::Rect::from_min_size(pos2(cx, rect.top()), vec2(w - 4.0 - pill, rh)));
                                 p.galley(pos2(cx + 12.0 + (16.0 * fscale()).clamp(14.0, 32.0), y - g.size().y / 2.0), g, txt());
+                                let p = ui.painter();
                                 if src != 0 && w > 150.0 {
                                     let br = egui::Rect::from_center_size(pos2(cx + w - 24.0, y), vec2(18.0, 16.0));
                                     p.rect_filled(br, 4.0, src_color(src));
@@ -1753,7 +1864,7 @@ impl eframe::App for App {
                                 p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, fmt_local(mt, self.tz), f(14.0), txt());
                             }
                             _ => {
-                                p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, ["This PC", "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""), f(14.0), txt());
+                                p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, [os!("This PC", "This Mac"), "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""), f(14.0), txt());
                             }
                         }
                     }
@@ -1805,7 +1916,7 @@ impl eframe::App for App {
                             acts.push(Act::CopyLink);
                         }
                         ui.separator();
-                        if mi(ui, "Properties", "Alt+Enter", true) {
+                        if mi(ui, "Properties", os!("Alt+Enter", "Option+Enter"), true) {
                             acts.push(Act::Props);
                         }
                     });
@@ -1826,6 +1937,7 @@ impl App {
     fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         self.new_dialogs(ctx, acts);
         self.compare_dialog(ctx);
+        self.ai_prompt(ctx);
         self.draw_toasts(ctx);
         if let Some(tab) = self.options {
             let mut open = true;
@@ -1834,7 +1946,8 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(140.0);
-                        for (t, n) in [(Tab::General, "General"), (Tab::Search, "Search"), (Tab::View, "View"), (Tab::Indexes, "Indexes"), (Tab::Cloud, "Cloud drives")] {
+                        for (t, n) in [(Tab::General, "General"), (Tab::Search, "Search"), (Tab::View, "View"), (Tab::Indexes, "Indexes"), (Tab::Cloud, "Cloud drives"), (Tab::Ai, "AI search")] {
+                            if n == "AI search" && !AI { continue; }
                             if ui.add_sized([136.0, 30.0], egui::Button::selectable(tab == t, n)).clicked() {
                                 tab = t;
                             }
@@ -1863,28 +1976,30 @@ impl App {
         match tab {
             Tab::General => {
                 ui.label(egui::RichText::new("General").strong());
-                changed |= ui.checkbox(&mut self.settings.show_tray, "Show tray icon").changed();
-                changed |= ui.checkbox(&mut self.settings.close_to_tray, "Keep running in the tray when the window is closed").changed();
-                changed |= ui.checkbox(&mut self.settings.minimize_to_tray, "Minimize to the tray").changed();
+                changed |= ui.checkbox(&mut self.settings.show_tray, os!("Show tray icon", "Show menu bar icon")).changed();
+                changed |= ui.checkbox(&mut self.settings.close_to_tray, os!("Keep running in the tray when the window is closed", "Keep running in the menu bar when the window is closed")).changed();
+                changed |= ui.checkbox(&mut self.settings.minimize_to_tray, os!("Minimize to the tray", "Minimize to the menu bar")).changed();
                 let mut hk = self.settings.hotkey;
-                if ui.checkbox(&mut hk, "Global hotkey Ctrl+Alt+Space shows / hides this window").changed() {
+                if ui.checkbox(&mut hk, &format!("Global hotkey {} shows / hides this window", crate::plat::HOTKEY_LABEL)).changed() {
                     self.settings.hotkey = hk;
                     tray::set_hotkey(hk);
                     changed = true;
                 }
                 let mut su = self.settings.startup;
-                if ui.checkbox(&mut su, "Start Search Everything (hidden in the tray) when I sign in to Windows").changed() {
+                if ui.checkbox(&mut su, os!("Start Search Everything (hidden in the tray) when I sign in to Windows", "Start with the computer (hidden in the menu bar, when I log in)")).changed() {
                     self.settings.startup = su;
                     changed = true;
-                    if let Ok(e) = std::env::current_exe() {
-                        let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-                        if su {
-                            let _ = std::process::Command::new("reg").args(["add", key, "/v", "EverythingRust", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", e.display()), "/f"]).spawn();
-                        } else {
-                            let _ = std::process::Command::new("reg").args(["delete", key, "/v", "EverythingRust", "/f"]).spawn();
-                        }
-                    }
+                    set_startup(su);
                 }
+                #[cfg(target_os = "macos")]
+                ui.label(egui::RichText::new("macOS may ask you once to allow the login item in System Settings > General > Login Items & Extensions.").color(mut_()).size(12.0));
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Updates").strong());
+                changed |= ui.checkbox(&mut self.settings.update_check, "Look for a new version once a day (asks GitHub, sends nothing about you or your files)").changed();
+                ui.horizontal(|ui| {
+                    if secondary(ui, "Check now") { let c = ui.ctx().clone(); self.up_asked = true; self.settings.update_skip.clear(); crate::update::start_check(&self.up, move || c.request_repaint()); }
+                    ui.label(egui::RichText::new(self.update_text()).color(mut_()));
+                });
             }
             Tab::Search => {
                 ui.label(egui::RichText::new("Search").strong());
@@ -1897,7 +2012,7 @@ impl App {
                 ui.label(egui::RichText::new("View").strong());
                 changed |= ui.checkbox(&mut self.settings.show_status, "Show status bar").changed();
                 changed |= ui.checkbox(&mut self.settings.show_filter, "Show filter chips").changed();
-                changed |= ui.checkbox(&mut self.settings.details, "Show details pane (Alt+P)").changed();
+                changed |= ui.checkbox(&mut self.settings.details, os!("Show details pane (Alt+P)", "Show details pane (Option+P)")).changed();
                 ui.add_space(6.0);
                 ui.label("Text size (list, headers, details, menus):");
                 ui.horizontal(|ui| {
@@ -1924,20 +2039,20 @@ impl App {
             }
             Tab::Indexes => {
                 ui.label(egui::RichText::new("Indexes").strong());
-                ui.label(format!("NTFS drives: {} items   |   Other drives (e.g. Google Drive G:): {} items   |   Cloud accounts: {} items",
+                ui.label(format!(os!("NTFS drives: {} items   |   Other drives (e.g. Google Drive G:): {} items   |   Cloud accounts: {} items", "This Mac: {} items   |   External drives and cloud folders: {} items   |   Cloud accounts: {} items"),
                     thousands(self.srcs[0].ix.entries.len()), thousands(self.srcs[1].ix.entries.len()), thousands(self.srcs[2].ix.entries.len())));
-                ui.label(egui::RichText::new("NTFS drives are indexed live when the background indexer runs as administrator. Drives without an NTFS file table (Google Drive for desktop, USB sticks, FAT) are re-scanned on a timer.").color(mut_()));
+                ui.label(egui::RichText::new(os!("NTFS drives are indexed live when the background indexer runs as administrator. Drives without an NTFS file table (Google Drive for desktop, USB sticks, FAT) are re-scanned on a timer.", "Your home folder, Applications and other system folders are indexed live (file system events). External drives and cloud folders (Google Drive, OneDrive, Dropbox, iCloud Drive) are re-scanned on a timer. Folders macOS protects (Mail, Safari...) need Full Disk Access.")).color(mut_()));
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new("Automatic re-scan").strong());
-                changed |= ui.checkbox(&mut self.settings.rescan_enabled, "Re-scan non-NTFS drives automatically").changed();
+                changed |= ui.checkbox(&mut self.settings.rescan_enabled, os!("Re-scan non-NTFS drives automatically", "Re-scan external drives and cloud folders automatically")).changed();
                 ui.horizontal(|ui| {
                     ui.label("Every");
                     changed |= ui.add_enabled(self.settings.rescan_enabled, egui::DragValue::new(&mut self.settings.rescan_minutes).range(1..=1440).suffix(" min")).changed();
                     ui.label(egui::RichText::new("(applies at the next cycle)").color(mut_()));
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Keep the PC fast").strong());
-                changed |= ui.checkbox(&mut self.settings.pause_busy, "Pause background re-scans while the PC is busy (low battery, low memory)").changed();
+                ui.label(egui::RichText::new(os!("Keep the PC fast", "Keep the Mac fast")).strong());
+                changed |= ui.checkbox(&mut self.settings.pause_busy, os!("Pause background re-scans while the PC is busy (low battery, low memory)", "Pause background re-scans while the Mac is busy (low battery, low memory)")).changed();
                 ui.horizontal(|ui| {
                     ui.label("Free the index from memory after the window was hidden for");
                     changed |= ui.add(egui::DragValue::new(&mut self.settings.free_min).range(0..=1440).suffix(" min")).changed();
@@ -1959,6 +2074,7 @@ impl App {
             Tab::Cloud => {
                 self.cloud_page(ctx, ui, acts);
             }
+            Tab::Ai => self.ai_page(ui),
         }
         if changed {
             self.settings.save();
@@ -1971,7 +2087,7 @@ impl App {
 
     fn cloud_page(&mut self, ctx: &egui::Context, ui: &mut Ui, acts: &mut Vec<Act>) {
         ui.label(egui::RichText::new("Cloud drives").strong());
-        ui.label(egui::RichText::new("Search files in Google Drive, OneDrive and Dropbox together with your PC. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).").color(mut_()));
+        ui.label(egui::RichText::new(os!("Search files in Google Drive, OneDrive and Dropbox together with your PC. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).", "Search files in Google Drive, OneDrive and Dropbox together with your Mac. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).")).color(mut_()));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
             for (i, (key, label, _)) in ev_cloud::PROVIDERS.iter().enumerate() {
@@ -2072,19 +2188,28 @@ pub fn run(shot: Option<String>, background: bool) {
     let icon = egui::IconData { rgba: include_bytes!("icon.rgba").to_vec(), width: 64, height: 64 };
     let s = Settings::load();
     let mut vb = egui::ViewportBuilder::default().with_title("Search Everything").with_inner_size([1000.0, 650.0]).with_min_inner_size([480.0, 300.0]).with_icon(icon);
+    if let Some((w, h)) = std::env::var("EV_TEST_SIZE").ok().and_then(|x| x.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) { vb = vb.with_inner_size([w, h]); }
     if background && s.show_tray {
         vb = vb.with_visible(false);
     }
     if s.always_on_top {
         vb = vb.with_always_on_top();
     }
-    if s.show_tray {
-        tray::spawn(s.hotkey);
-    }
+    #[cfg(target_os = "macos")]
+    spawn_indexer();
     let opts = eframe::NativeOptions { viewport: vb, centered: true, ..Default::default() };
     let _ = eframe::run_native("Search Everything", opts, Box::new(move |cc| {
+        if !std::env::args().any(|a| a == "--new") { tray::init(&cc.egui_ctx, s.show_tray, s.hotkey); }
         let mut a = App::new(cc);
         a.shot = shot;
         Ok(Box::new(a))
     }));
+}
+
+/// Start the background indexer (`--daemon`) as its own low-priority process; it exits by itself when this app quits.
+#[cfg(target_os = "macos")]
+fn spawn_indexer() {
+    if let Ok(e) = std::env::current_exe() {
+        let _ = std::process::Command::new(e).arg("--daemon").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    }
 }

@@ -1,12 +1,17 @@
 //! Dialogs, popups, toasts and small widgets for the main window.
 use super::*;
 
-pub(super) fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
+pub(super) fn chip(ui: &mut Ui, text: &str, on: bool, dot: Option<Color32>) -> bool {
     let galley = ui.painter().layout_no_wrap(text.to_string(), f(13.0), txt());
-    let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 26.0), egui::Sense::click());
+    let pad = if dot.is_some() { 12.0 } else { 0.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 24.0 + pad, 26.0), egui::Sense::click());
     let fill = if on { acc() } else if resp.hovered() { hovbg() } else { chipbg() };
     ui.painter().rect_filled(r, 13.0, fill);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, f(13.0), if on { on_acc() } else { txt() });
+    if let Some(c) = dot {
+        if on { ui.painter().circle_filled(pos2(r.left() + 14.0, r.center().y), 5.5, on_acc()); }
+        ui.painter().circle_filled(pos2(r.left() + 14.0, r.center().y), 4.0, c);
+    }
+    ui.painter().text(pos2(r.center().x + pad / 2.0, r.center().y), Align2::CENTER_CENTER, text, f(13.0), if on { on_acc() } else { txt() });
     resp.clicked()
 }
 
@@ -140,13 +145,13 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("Find any file in an instant").size(17.0).strong());
                         ui.label(egui::RichText::new("Search Everything  \u{2022}  powered by Rust").color(acc()).size(12.5));
-                        ui.label(egui::RichText::new("On your PC and in the cloud, with one search box.").color(mut_()));
+                        ui.label(egui::RichText::new(os!("On your PC and in the cloud, with one search box.", "On your Mac and in the cloud, with one search box.")).color(mut_()));
                     });
                 });
                 ui.add_space(10.0);
                 for (n, t, d) in [
                     ("1", "Just start typing", "Results appear as you type. Use * and ? as wildcards, or press F1 for the full syntax."),
-                    ("2", "Your drives are already covered", "Local drives and Google Drive, OneDrive or Dropbox folders synced to this PC are indexed automatically."),
+                    ("2", os!("Your drives are already covered", "Your Mac is already covered"), os!("Local drives and Google Drive, OneDrive or Dropbox folders synced to this PC are indexed automatically.", "Your home folder, Applications, external drives and Google Drive, OneDrive, Dropbox or iCloud folders on this Mac are indexed automatically. For Mail, Safari and other protected folders, add Search Everything under System Settings > Privacy & Security > Full Disk Access.")),
                     ("3", "Connect your accounts (optional)", "Adds online-only and shared files, web links, and other accounts. It needs a free client ID, with step-by-step help."),
                 ] {
                     ui.horizontal_top(|ui| {
@@ -210,7 +215,7 @@ impl App {
                                 ("dm:", "date modified", "dm:thisweek"),
                                 ("path:", "match the full path", "path:thesis"),
                                 ("dir: file:", "folders only / files only", "dir: backup"),
-                                ("cloud: local:", "cloud drives only / this PC only", "cloud: pptx"),
+                                ("cloud: local:", os!("cloud drives only / this PC only", "cloud drives only / this Mac only"), "cloud: pptx"),
                                 ("src:", "one cloud service", "src:google budget"),
                                 ("regex:", "regular expression", "regex:^IMG_\\d+"),
                                 ("content:", "search inside files (txt, code, docx, xlsx, pptx)", "content:invoice ext:docx"),
@@ -226,7 +231,7 @@ impl App {
                     });
                 }
                 Help::Regex => {
-                    ui.label("Turn on the .* button next to the search box (Ctrl+R), or start a term with regex:");
+                    ui.label(os!("Turn on the .* button next to the search box (Ctrl+R), or start a term with regex:", "Turn on the .* button next to the search box (Cmd+R), or start a term with regex:"));
                     ui.add_space(6.0);
                     egui::Grid::new("rx").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
                         for (k, v) in [(".", "any character"), ("^  $", "start / end of the name"), ("* + ?", "zero or more / one or more / optional"), ("[abc]  [a-z]", "one of / a range"), ("\\d  \\w", "a digit / a word character"), ("(a|b)", "alternatives")] {
@@ -251,22 +256,24 @@ impl App {
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new("Search Everything").size(24.0).strong());
                             ui.label(egui::RichText::new("powered by Rust").color(acc()).size(14.0));
-                            ui.label(egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(mut_()));
-                            ui.add(egui::Label::new("Instant file search for Windows that also searches Google Drive, OneDrive and Dropbox.").wrap());
+                            ui.label(egui::RichText::new(format!("Version {}", crate::update::version())).color(mut_()));
+                            ui.add(egui::Label::new(os!("Instant file search for Windows that also searches Google Drive, OneDrive and Dropbox.", "Instant file search for macOS that also searches Google Drive, OneDrive and Dropbox.")).wrap());
                         });
                     });
                     ui.add_space(10.0);
                     egui::Grid::new("ab").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
                         kv_row(ui, "Publisher", "Dr. Ahmed Mortuza Saleque");
-                        kv_row(ui, "Indexed", &format!("{} on this PC, {} on other drives, {} in cloud accounts", thousands(counts[0]), thousands(counts[1]), thousands(counts[2])));
+                        kv_row(ui, "Indexed", &format!(os!("{} on this PC, {} on other drives, {} in cloud accounts", "{} on this Mac, {} on other drives, {} in cloud accounts"), thousands(counts[0]), thousands(counts[1]), thousands(counts[2])));
                         kv_row(ui, "Data folder", &ev_cloud::data_dir().display().to_string());
                     });
                     ui.add_space(6.0);
+                    #[cfg(windows)]
+                    ui.add(egui::Label::new(egui::RichText::new("Optional AI search: EmbeddingGemma 2 (Google, Apache 2.0) on llama.cpp (MIT); method based on DigUp by Abdur Rahim (MIT).").color(mut_()).size(12.5)).wrap());
                     ui.label(egui::RichText::new("An independent Rust program, not affiliated with voidtools' Everything.").color(mut_()).size(12.5));
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if secondary(ui, "Copy info") {
-                            copy = Some(format!("Search Everything (powered by Rust) {} - {} local, {} other drives, {} cloud items", env!("CARGO_PKG_VERSION"), counts[0], counts[1], counts[2]));
+                            copy = Some(format!("Search Everything (powered by Rust) {} - {} local, {} other drives, {} cloud items", crate::update::version(), counts[0], counts[1], counts[2]));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if primary(ui, "Close") {
@@ -294,9 +301,10 @@ impl App {
             let closed = modal_window(ctx, "Keyboard shortcuts", 520.0, |ui| {
                 egui::ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
                     for (grp, items) in [
-                        ("Search", vec![("Ctrl+F", "Focus the search box"), ("Esc", "Clear search (then hide)"), ("Ctrl+I / B / U / R", "Case / whole word / path / regex"), ("F5", "Refresh results"), ("Ctrl+F5", "Re-scan drives now")]),
-                        ("Results", vec![("Up / Down", "Move selection"), ("Enter", "Open"), ("Alt+Enter", "Properties"), ("Ctrl+A", "Select all"), ("Ctrl+C", "Copy full path")]),
-                        ("Window", vec![("Alt+P", "Details pane"), ("Ctrl+P", "Options"), ("Ctrl+E", "Export results"), ("F11", "Full screen"), ("Ctrl+W", "Close to tray"), ("Ctrl+Q", "Exit"), ("F1", "This list")]),
+                        ("Search", vec![(os!("Ctrl+F", "Cmd+F"), "Focus the search box"), ("Esc", "Clear search (then hide)"), (os!("Ctrl+I / B / U / R", "Cmd+I / B / U / R"), "Case / whole word / path / regex"), ("F5", "Refresh results"), (os!("Ctrl+F5", "Cmd+F5"), "Re-scan drives now")]),
+                        ("Results", vec![("Up / Down", "Move selection"), ("Enter", "Open"), (os!("Alt+Enter", "Option+Enter"), "Properties"), (os!("Ctrl+A", "Cmd+A"), "Select all"), (os!("Ctrl+C", "Cmd+C"), "Copy full path")]),
+                        ("Window", vec![(os!("Alt+P", "Option+P"), "Details pane"), (os!("Ctrl+J", "Cmd+D"), os!("AI search on or off", "Dashboard")), (os!("Ctrl+D", "Cmd+,"), os!("Dashboard", "Options")), (os!("Ctrl+P", "Cmd+P"), "Options"), (os!("Ctrl+E", "Cmd+E"), "Export results"), ("F11", "Full screen"),
+                            (os!("Ctrl+W", "Cmd+W"), os!("Close to tray", "Close window (keeps running in the menu bar)")), (os!("Ctrl+Q", "Cmd+Q"), os!("Exit", "Quit")), ("F1", "This list")]),
                     ] {
                         ui.label(egui::RichText::new(grp).strong().color(acc()));
                         egui::Grid::new(grp).num_columns(2).spacing([20.0, 5.0]).show(ui, |ui| {
@@ -363,7 +371,7 @@ impl App {
                     }
                     kv_row(ui, "Date modified", &fmt_local(mt, tz));
                     kv_row(ui, "Location", &parent);
-                    kv_row(ui, "Source", ["This PC", "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""));
+                    kv_row(ui, "Source", [os!("This PC", "This Mac"), "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""));
                     if let Some(l) = &link {
                         kv_row(ui, "Web link", l);
                     }

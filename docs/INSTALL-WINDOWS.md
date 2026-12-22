@@ -35,7 +35,7 @@ Download **`SearchEverything-portable.exe`** and run it from anywhere. It works 
 
 ## Update
 
-Run the new installer over the old one. Settings, tabs and the index are kept. The program closes the running copy first.
+From version 0.6.0 the program finds new versions itself: press **Update now** in the blue bar, or *Help → Check for Updates*. Versions before 0.6.0 cannot do this, so install 0.6.0 once by hand: run the new installer over the old one. Settings, tabs and the index are kept. Details: [UPDATES.md](UPDATES.md).
 
 ## Uninstall
 
@@ -48,9 +48,10 @@ Your settings and index stay in `%APPDATA%\EverythingRust`; delete that folder i
 |---|---|
 | Settings, tabs, index files | `%APPDATA%\EverythingRust\` |
 | Cloud sign-in tokens | `%APPDATA%\EverythingRust\`, encrypted with Windows DPAPI (only your Windows account can read them) |
+| Optional AI engine, model and index | `%LOCALAPPDATA%\SearchEverything\ai\` (removed by the uninstaller) |
 | Program | `C:\Program Files\EverythingRust\` |
 
-Nothing is uploaded anywhere. The only network traffic is the optional cloud-drive sync, directly to Google, Microsoft or Dropbox.
+Nothing about your files is uploaded. The only network traffic is the daily question to GitHub for a new version (can be switched off in *Options → General*), the optional AI download, and the optional cloud-drive sync, directly to Google, Microsoft or Dropbox.
 
 ## Troubleshooting
 

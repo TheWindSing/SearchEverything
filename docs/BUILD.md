@@ -38,7 +38,14 @@ To test without touching your real index, set `APPDATA` to an empty folder first
 
 ## macOS
 
-Experimental universal dmg: see [MACOS.md](MACOS.md) and the latest release. The macOS port source is attached to the release as `SearchEverything-macos-source.zip`.
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash build-macos.sh        # dist/SearchEverything.app and dist/SearchEverything.dmg, both for Apple Silicon and Intel
+```
+
+## Releases
+
+Pushing a version tag builds and publishes both systems: [UPDATES.md](UPDATES.md).
 
 ## Crates
 
@@ -47,5 +54,6 @@ Experimental universal dmg: see [MACOS.md](MACOS.md) and the latest release. The
 | `ev-index` | no Windows dependencies; builds anywhere. File format `EVIDX5` (little endian, memory-mappable). |
 | `ev-ntfs` | Windows only (DeviceIoControl, MFT, USN journal). |
 | `ev-cloud` | OAuth 2.0 + PKCE on a loopback port; HTTPS through WinHTTP on Windows and `ureq` elsewhere. |
+| `ev-ai` | optional AI search, Windows only. |
 | `ev-app` | egui/eframe GUI and the daemon. Windows-specific parts: tray, hotkey, registry start-up, process priority. |
 | `ev-cli` | tiny CLI around the index (`ev mft C D` needs administrator). |

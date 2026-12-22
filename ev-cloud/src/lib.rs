@@ -1,6 +1,6 @@
 //! Cloud connectors (metadata only): Google Drive, OneDrive/SharePoint (Microsoft Graph) and Dropbox.
 //! Sign-in is OAuth2 authorization-code + PKCE on a loopback port. The refresh token is stored encrypted with
-//! Windows DPAPI (tied to the signed-in Windows user). You register the OAuth apps and put the client ids in
+//! Windows DPAPI, or on macOS in the login Keychain. You register the OAuth apps and put the client ids in
 //! %APPDATA%\EverythingRust\cloud.json
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use ev_index::{parse_rfc3339, Index, DIR, ONLINE};
@@ -16,7 +16,12 @@ pub struct Rec { pub id: String, pub parent: Option<String>, pub name: String, p
 pub const PROVIDERS: [(&str, &str, u8); 3] = [("google", "Google Drive", 1), ("onedrive", "OneDrive", 2), ("dropbox", "Dropbox", 3)];
 
 pub fn data_dir() -> PathBuf {
+    // EV_DATA_DIR: use another data folder (testing)
+    if let Some(d) = std::env::var_os("EV_DATA_DIR") { let d = PathBuf::from(d); std::fs::create_dir_all(&d).ok(); return d; }
+    #[cfg(windows)]
     let d = PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("EverythingRust");
+    #[cfg(not(windows))]
+    let d = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join("Library/Application Support/EverythingRust");
     std::fs::create_dir_all(&d).ok();
     d
 }
@@ -103,8 +108,10 @@ pub fn write_config_template() {
         std::fs::write(p, serde_json::to_string_pretty(&t).unwrap()).ok();
     }
 }
+#[cfg(windows)]
 fn tokens_path() -> PathBuf { data_dir().join("tokens.bin") }
 
+#[cfg(windows)]
 fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::*;
@@ -118,13 +125,42 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
         Some(v)
     }
 }
+#[cfg(windows)]
 fn load_tokens() -> Value {
     std::fs::read(tokens_path()).ok().and_then(|b| dpapi(&b, false)).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}))
+}
+#[cfg(windows)]
+fn store_tokens(t: &Value) {
+    if let Some(b) = dpapi(serde_json::to_string(t).unwrap().as_bytes(), true) { std::fs::write(tokens_path(), b).ok(); }
+}
+/// macOS: the refresh tokens live in the login Keychain (generic password, service "com.saleque.everythingrust").
+#[cfg(target_os = "macos")]
+const KC_SERVICE: &str = "com.saleque.everythingrust";
+#[cfg(target_os = "macos")]
+fn load_tokens() -> Value {
+    use security_framework::passwords::get_generic_password;
+    let mut t = json!({});
+    for (key, _, _) in PROVIDERS {
+        if let Ok(b) = get_generic_password(KC_SERVICE, key) {
+            if let Ok(s) = String::from_utf8(b) { t[key] = json!(s); }
+        }
+    }
+    t
+}
+#[cfg(target_os = "macos")]
+fn store_tokens(t: &Value) {
+    use security_framework::passwords::{delete_generic_password, set_generic_password};
+    for (key, _, _) in PROVIDERS {
+        match t[key].as_str() {
+            Some(v) => { let _ = set_generic_password(KC_SERVICE, key, v.as_bytes()); }
+            None => { let _ = delete_generic_password(KC_SERVICE, key); }
+        }
+    }
 }
 fn save_token(provider: &str, refresh: &str) {
     let mut t = load_tokens();
     t[provider] = json!(refresh);
-    if let Some(b) = dpapi(serde_json::to_string(&t).unwrap().as_bytes(), true) { std::fs::write(tokens_path(), b).ok(); }
+    store_tokens(&t);
 }
 pub fn get_client(provider: &str) -> (String, String) {
     let c = config(); (c[provider]["client_id"].as_str().unwrap_or("").into(), c[provider]["client_secret"].as_str().unwrap_or("").into())
@@ -141,7 +177,7 @@ pub fn set_client(provider: &str, id: &str, secret: &str) {
 pub fn sign_out(provider: &str) {
     let mut t = load_tokens();
     if let Some(o) = t.as_object_mut() { o.remove(provider); }
-    if let Some(b) = dpapi(serde_json::to_string(&t).unwrap().as_bytes(), true) { std::fs::write(tokens_path(), b).ok(); }
+    store_tokens(&t);
 }
 pub fn signed_in(provider: &str) -> bool { load_tokens()[provider].as_str().is_some() }
 pub fn configured(provider: &str) -> bool { config()[provider]["client_id"].as_str().map(|s| !s.is_empty()).unwrap_or(false) }
@@ -174,6 +210,16 @@ fn pct_decode(s: &str) -> String {
 }
 pub mod http;
 
+/// Open `url` in the default browser.
+pub fn open_in_browser(url: &str) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 /// Opens the browser for sign-in and stores the refresh token. Blocks until done (run it from a thread or terminal).
 pub fn login(provider: &str) -> Result<(), String> {
     let o = oauth(provider).ok_or("unknown provider")?;
@@ -189,13 +235,13 @@ pub fn login(provider: &str) -> Result<(), String> {
     let mut url = format!("{}?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge={}&code_challenge_method=S256&state={}",
         o.auth, pct_encode(client_id), pct_encode(&redirect), pct_encode(o.scope), challenge, state);
     for (k, v) in o.extra { url += &format!("&{k}={v}"); }
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
+    open_in_browser(&url);
     let (mut s, _) = l.accept().map_err(|e| e.to_string())?;
     let mut buf = [0u8; 4096]; let n = s.read(&mut buf).map_err(|e| e.to_string())?;
     let req = String::from_utf8_lossy(&buf[..n]).to_string();
     let q = req.lines().next().and_then(|l| l.split(' ').nth(1)).and_then(|p| p.split_once('?')).map(|x| x.1.to_string()).unwrap_or_default();
     let params: HashMap<String, String> = q.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), pct_decode(v))).collect();
-    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body style='font-family:Segoe UI;padding:40px'><h2>Signed in</h2>You can close this tab and return to Search Everything.</body></html>");
+    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body style='font-family:-apple-system, Segoe UI;padding:40px'><h2>Signed in</h2>You can close this tab and return to Search Everything.</body></html>");
     if params.get("state").map(|x| x.as_str()) != Some(state.as_str()) { return Err("sign-in state mismatch".into()); }
     let code = params.get("code").ok_or_else(|| format!("sign-in refused: {}", params.get("error").cloned().unwrap_or_default()))?;
     let mut form = vec![("grant_type", "authorization_code"), ("code", code.as_str()), ("redirect_uri", redirect.as_str()), ("client_id", client_id), ("code_verifier", verifier.as_str())];
@@ -281,6 +327,7 @@ pub fn merge(parts: Vec<Index>) -> Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const S: char = ev_index::SEP;
     #[test]
     fn google_page_to_tree() {
         let v = json!({"nextPageToken":"t2","files":[
@@ -292,7 +339,7 @@ mod tests {
         ingest(&mut ix, "Google Drive", 1, recs);
         let hit = ix.search("thesis ext:pdf", 5);
         assert_eq!(hit.len(), 1);
-        assert_eq!(ix.path(hit[0]), "Google Drive\\Papers\\thesis.pdf");
+        assert_eq!(ix.path(hit[0]), format!("Google Drive{S}Papers{S}thesis.pdf"));
         assert!(ix.links.get(&hit[0]).unwrap().contains("drive.google.com"));
     }
     #[test]
@@ -301,16 +348,16 @@ mod tests {
         let (recs, next) = parse_graph(&g);
         assert_eq!(recs.len(), 2); assert!(next.is_some());
         let mut ix = Index::default(); ingest(&mut ix, "OneDrive", 2, recs);
-        assert_eq!(ix.path(ix.search("a.docx", 1)[0]), "OneDrive\\Docs\\a.docx");
+        assert_eq!(ix.path(ix.search("a.docx", 1)[0]), format!("OneDrive{S}Docs{S}a.docx"));
         let d = json!({"entries":[{".tag":"folder","name":"Lab","path_lower":"/lab","path_display":"/Lab"},{".tag":"file","name":"data.csv","path_lower":"/lab/data.csv","path_display":"/Lab/data.csv","size":9}]});
         let mut ix = Index::default(); ingest(&mut ix, "Dropbox", 3, parse_dropbox(&d));
-        assert_eq!(ix.path(ix.search("data.csv", 1)[0]), "Dropbox\\Lab\\data.csv");
+        assert_eq!(ix.path(ix.search("data.csv", 1)[0]), format!("Dropbox{S}Lab{S}data.csv"));
     }
     #[test]
     fn pkce_helpers() {
         assert_eq!(pct_decode("a%20b%2Fc+d"), "a b/c d");
         assert_eq!(pct_encode("a b/c"), "a%20b%2Fc");
-        let t = dpapi(b"secret", true).unwrap();
-        assert_eq!(dpapi(&t, false).unwrap(), b"secret");
+        #[cfg(windows)]
+        { let t = dpapi(b"secret", true).unwrap(); assert_eq!(dpapi(&t, false).unwrap(), b"secret"); }
     }
 }

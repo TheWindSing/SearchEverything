@@ -1,3 +1,5 @@
+//! NTFS MFT / USN-journal reader. Windows only: on macOS this crate is empty (the app walks folders and uses FSEvents instead).
+#![cfg(windows)]
 //! NTFS fast path: enumerate the whole Master File Table in seconds (FSCTL_ENUM_USN_DATA) and follow the USN
 //! change journal for live updates. Needs an elevated process (or a service) to open the raw volume.
 use ev_index::{Index, DIR, SIZE_UNKNOWN};

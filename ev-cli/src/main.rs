@@ -3,11 +3,15 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 fn idx_path() -> PathBuf {
-    PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("EverythingRust").join("index.bin")
+    #[cfg(windows)]
+    return PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("EverythingRust").join("index.bin");
+    #[cfg(not(windows))]
+    return PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join("Library/Application Support/EverythingRust").join("index.bin");
 }
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a.first().map(|s| s.as_str()) {
+        #[cfg(windows)]
         Some("mft") => {
             // fast path: needs an Administrator terminal.  ev mft C D [--watch]
             let watch = a.iter().any(|x| x == "--watch");
@@ -32,7 +36,7 @@ fn main() {
             }
         }
         Some("index") => {
-            let roots: Vec<&str> = if a.len() > 1 { a[1..].iter().map(|s| s.as_str()).collect() } else { vec!["C:\\"] };
+            let roots: Vec<&str> = if a.len() > 1 { a[1..].iter().map(|s| s.as_str()).collect() } else { vec![if cfg!(windows) { "C:\\" } else { "/Users" }] };
             let t = Instant::now();
             let mut ix = Index::default();
             for r in roots { ix.add_tree(r, 0, 16); }

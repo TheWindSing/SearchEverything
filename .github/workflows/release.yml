@@ -1,0 +1,113 @@
+# Push a tag such as v0.6.1 and this builds the Windows installer and the Mac disk image, publishes them as a release,
+# and then updates an older copy on both systems to prove that the update works.
+# The program's "Update now" button takes its files from the newest release.
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch: # build and test only, nothing is published
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          V=$(grep -m1 '^version' ev-app/Cargo.toml | cut -d'"' -f2)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then echo "The tag is $GITHUB_REF_NAME but ev-app/Cargo.toml says $V"; exit 1; fi
+          test -f "docs/releases/$V.md" || { echo "docs/releases/$V.md (the release notes) is missing"; exit 1; }
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked -p ev-app -p ev-index -p ev-cloud -p ev-ai
+      - run: cargo build --release --locked -p ev-app
+      - shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
+          & $iscc "/DAppVer=${{ needs.version.outputs.version }}" installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\EverythingRust.exe dist\SearchEverything-portable.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*.exe, if-no-files-found: error }
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --release --locked -p ev-app -p ev-index -p ev-cloud
+      - run: bash build-macos.sh
+      - run: |
+          lipo -archs dist/SearchEverything.app/Contents/MacOS/EverythingRust
+          codesign --verify --deep --strict dist/SearchEverything.app
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/SearchEverything.dmg, if-no-files-found: error }
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [version, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ needs.version.outputs.version }}
+          cp "docs/releases/$V.md" notes.md
+          { echo; echo "### SHA-256 checksums"; echo; echo '```'; (cd files && sha256sum *); echo '```'; } >> notes.md
+          gh release create "v$V" files/* --title "Search Everything $V" --notes-file notes.md --verify-tag --latest
+  update-test:
+    needs: [version, publish]
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    env:
+      EV_TEST_VERSION: 0.0.1 # an old copy, which must find and install the release that was just published
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $V = "${{ needs.version.outputs.version }}"
+          cargo build --release --locked -p ev-app; if ($LASTEXITCODE) { exit 1 }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
+          & $iscc /DAppVer=0.0.1 installer.iss; if ($LASTEXITCODE) { exit 1 }
+          Start-Process dist\SearchEverything-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $exe = "$env:ProgramFiles\EverythingRust\EverythingRust.exe"
+          $before = (Get-FileHash $exe).Hash
+          Start-Process $exe -ArgumentList '--update'
+          $key = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{3C0D6F0A-6B1B-4F43-9D2E-5A8E4D7C1F22}_is1'
+          foreach ($i in 1..60) { Start-Sleep 3; $now = (Get-ItemProperty $key).DisplayVersion; if ($now -eq $V) { break } }
+          Get-Content "$env:APPDATA\EverythingRust\update\last.txt" -ErrorAction SilentlyContinue
+          Start-Sleep 5
+          $after = (Get-FileHash $exe).Hash
+          "installed version: $now, file changed: $($before -ne $after), running again: $([bool](Get-Process EverythingRust -ErrorAction SilentlyContinue))"
+          if ($now -ne $V -or $before -eq $after) { exit 1 }
+      - if: runner.os == 'macOS'
+        env:
+          EV_NO_STARTUP: 1
+        run: |
+          V=${{ needs.version.outputs.version }}
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          EV_VERSION=0.0.1 bash build-macos.sh
+          mkdir -p "$HOME/Applications"; cp -R dist/SearchEverything.app "$HOME/Applications/"
+          APP="$HOME/Applications/SearchEverything.app"
+          "$APP/Contents/MacOS/EverythingRust" --update
+          NOW=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
+          sleep 5; echo "installed version: $NOW; running again: $(pgrep -x EverythingRust | wc -l)"
+          test "$NOW" = "$V" && codesign --verify --deep --strict "$APP"

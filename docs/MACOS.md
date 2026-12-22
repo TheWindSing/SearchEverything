@@ -1,31 +1,14 @@
 # macOS
 
-**Status: experimental.** A universal, ad-hoc signed (not notarized) `SearchEverything.dmg` is attached to the [latest release](../../../releases/latest). It was built on a Mac following the plan below and is only lightly tested. The index, search engine and file format (`ev-index`), the cloud sync (`ev-cloud`) and most of the GUI are portable Rust; what still has to be ported and tested on a real Mac is listed below. If you have a Mac and Rust, you are very welcome to help.
+**Status: experimental.** `SearchEverything.dmg` on the [latest release](../../../releases/latest) runs on Apple Silicon and Intel Macs with macOS 12 or newer. It is built from the same source as the Windows version. It is not notarized and is only lightly tested on real Macs. AI search is not available on macOS yet.
 
-## What changes on macOS
+Build it yourself: `bash build-macos.sh` (needs the Xcode command line tools and rustup).
 
-| Windows | macOS replacement |
-|---|---|
-| NTFS MFT + USN journal (`ev-ntfs`) | a normal directory walk (already used for non-NTFS drives); optionally FSEvents for live changes |
-| Tray icon | menu-bar icon |
-| Start with Windows (registry) | a login item / LaunchAgent that runs `SearchEverything --background` (default on) |
-| Global hotkey Ctrl+Alt+Space | a global shortcut such as Ctrl+Option+Space |
-| WinHTTP + DPAPI token encryption | `ureq` (already the non-Windows code path) and the macOS Keychain |
-| Inno Setup installer | a signed `.app` inside a `.dmg` |
-| `%APPDATA%\EverythingRust` | `~/Library/Application Support/EverythingRust` |
-
-The memory-mapped index, shared file names, packed result lists and the "pause when the Mac is busy" logic carry over unchanged.
-
-## Build plan
-
-The step-by-step instructions (written so that a developer or an AI assistant on a Mac can follow them end to end: port, build a universal binary, create the `.app` bundle and the `.dmg`, sign and notarize) are in [`macos/MACOS_BUILD_INSTRUCTIONS.md`](../macos/MACOS_BUILD_INSTRUCTIONS.md).
-
-Quick start for contributors:
-
-```bash
-git clone https://github.com/amsaleque/SearchEverything.git
-cd SearchEverything
-cargo test --release -p ev-index       # the index engine already builds and tests on macOS
-```
-
-Please open an issue or pull request if you start on the port, so work is not duplicated.
+First run: the app is not notarized. Right-click > Open the first time.
+- Start at login is ON by default (LaunchAgent `~/Library/LaunchAgents/com.saleque.everythingrust.plist`, `--background`). macOS may show a one-time "App Background Activity" notice; manage it in System Settings > General > Login Items & Extensions.
+- macOS asks permission once per protected folder (Desktop, Documents, Music, Dropbox/Google Drive folders, removable drives...). Granting **Full Disk Access** (System Settings > Privacy & Security) to Search Everything avoids the prompts and also lets it index Mail, Safari etc.
+- Global hotkey: Cmd+Option+Space. Menu-bar icon: Show / Re-scan now / Sync cloud drives now / Exit. Cmd+, opens Options, Cmd+Q quits.
+- Data: `~/Library/Application Support/EverythingRust`. Cloud tokens: login Keychain (service `com.saleque.everythingrust`).
+- Indexer: `EverythingRust --daemon`, started by the app, own process at background priority; quits with the app.
+- Test hooks: `EV_DATA_DIR`, `EV_ROOTS=/a:/b`, `EV_SAVE_SECS`, `EV_NO_STARTUP`.
+- Updates: [UPDATES.md](UPDATES.md).

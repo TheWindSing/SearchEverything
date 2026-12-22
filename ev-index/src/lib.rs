@@ -3,6 +3,23 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::Mutex;
+mod stats;
+pub use stats::*;
+
+/// Path separator of the platform the index describes (`\\` on Windows, `/` on macOS).
+#[cfg(windows)]
+pub const SEP: char = '\\';
+#[cfg(not(windows))]
+pub const SEP: char = '/';
+/// Directory part of a full path as produced by `Index::path` ("" when there is none).
+pub fn parent_of(path: &str) -> &str {
+    match path.rfind(SEP) { Some(0) if SEP == '/' && path.len() > 1 => "/", Some(i) => &path[..i], None => "" }
+}
+
+/// `parent` + separator + `name` (no doubled separator when the parent is a root such as "/").
+pub fn join(parent: &str, name: &str) -> String {
+    if parent.is_empty() { name.to_string() } else if parent.ends_with(SEP) { format!("{parent}{name}") } else { format!("{parent}{SEP}{name}") }
+}
 
 pub const DIR: u8 = 1;
 pub const ONLINE: u8 = 2; // not present on disk (cloud-only)
@@ -175,7 +192,7 @@ impl Index {
         parts.reverse();
         let mut s = String::new();
         for (i, p) in parts.iter().enumerate() {
-            if i > 0 && !s.ends_with('\\') && !s.ends_with('/') { s.push('\\'); }
+            if i > 0 && !s.ends_with('\\') && !s.ends_with('/') { s.push(SEP); }
             s.push_str(p);
         }
         s
@@ -183,7 +200,9 @@ impl Index {
 
     // ---------------------------------------------------------------- walking
     /// Index a directory tree with `threads` workers. `root` becomes the top entry (e.g. "C:\\").
-    pub fn add_tree(&mut self, root: &str, source: u8, threads: usize) {
+    pub fn add_tree(&mut self, root: &str, source: u8, threads: usize) { self.add_tree_skip(root, source, threads, &|_| false) }
+    /// Like `add_tree`, but folders for which `skip(full_path)` is true are left out (with everything below them).
+    pub fn add_tree_skip(&mut self, root: &str, source: u8, threads: usize, skip: &(dyn Fn(&str) -> bool + Sync)) {
         self.begin_build();
         let root_id = self.push(root, u32::MAX, 0, 0, DIR, source);
         struct Shared { queue: Vec<(String, u32)>, busy: usize, out: Vec<(u32, String, u64, i64, u8)> }
@@ -222,8 +241,14 @@ impl Index {
                     {
                         let mut idx = me.lock().unwrap();
                         for (name, size, mtime, fl) in &items {
-                            let nid = idx.push(name, id, *size, *mtime, *fl, source);
-                            if fl & DIR != 0 { subdirs.push((Path::new(&path).join(name).to_string_lossy().into_owned(), nid)); }
+                            if fl & DIR != 0 {
+                                let full = Path::new(&path).join(name).to_string_lossy().into_owned();
+                                if skip(&full) { continue; }
+                                let nid = idx.push(name, id, *size, *mtime, *fl, source);
+                                subdirs.push((full, nid));
+                            } else {
+                                idx.push(name, id, *size, *mtime, *fl, source);
+                            }
                         }
                     }
                     let mut g = shared.lock().unwrap();
@@ -641,7 +666,7 @@ fn parse_term(tok: &str, o: Opts) -> Term {
         return Term::Src(match x { "local" => SrcT::Local, "cloud" => SrcT::Cloud, "google" | "gdrive" | "googledrive" => SrcT::Id(1), "onedrive" => SrcT::Id(2), "dropbox" => SrcT::Id(3), _ => SrcT::Local });
     }
     if let Some(x) = tok.strip_prefix("regex:") { return make_re(x, o.case); }
-    let on_path = o.path || tok.contains('\\');
+    let on_path = o.path || tok.contains(SEP);
     if o.regex { return match make_re(tok, o.case) { Term::Re(r, _) => Term::Re(r, o.path), t => t }; }
     if low.contains('*') || low.contains('?') { Term::Wild { lo: low.into_bytes(), orig: tok.as_bytes().to_vec(), on_path } }
     else { Term::Name { lo: low.into_bytes(), orig: tok.as_bytes().to_vec(), on_path } }
@@ -766,7 +791,7 @@ mod tests {
     #[test]
     fn search_basics() {
         let mut ix = Index::default();
-        let r = ix.push("C:\\", u32::MAX, 0, 0, DIR, 0);
+        let r = ix.push(&format!("C:{SEP}"), u32::MAX, 0, 0, DIR, 0);
         let d = ix.push("Photos", r, 0, 0, DIR, 0);
         ix.push("Cat.PNG", d, 2_000_000, 5, 0, 0);
         ix.push("notes.txt", d, 10, 5, 0, 0);
@@ -782,7 +807,7 @@ mod tests {
         assert_eq!(ix.search_opts("photos", Opts { path: true, ..Default::default() }, 10).len(), 3);
         assert_eq!(ix.search("dm:2024", 10).len(), 0);
         assert_eq!(ix.search("src:local file:", 10).len(), 2);
-        assert_eq!(ix.path(2), "C:\\Photos\\Cat.PNG");
+        assert_eq!(ix.path(2), format!("C:{SEP}Photos{SEP}Cat.PNG"));
         let p = std::env::temp_dir().join("ev_test.idx");
         ix.save(&p).unwrap();
         assert_eq!(Index::load(&p).unwrap().entries.len(), 4);
@@ -822,7 +847,7 @@ mod roundtrip_tests {
     fn sorted_roundtrip_keeps_paths_search_and_sharing() {
         let mut ix = Index::default();
         ix.begin_build();
-        let root = ix.push("C:\\", u32::MAX, 0, 0, DIR, 0);
+        let root = ix.push(&format!("C:{SEP}"), u32::MAX, 0, 0, DIR, 0);
         let a = ix.push("Zeta", root, 0, 0, DIR, 0);
         let b = ix.push("alpha", root, 0, 0, DIR, 0);
         for d in [a, b] {

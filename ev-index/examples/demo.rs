@@ -6,7 +6,7 @@ fn main() {
     ix.begin_build();
     let mut seed: u64 = 12345;
     let mut rnd = |n: u64| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) % n };
-    let base = 1_700_000_000i64;
+    let base = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64 - 86_400 * 700;
     let drive = ix.push("C:", u32::MAX, 0, base, 1, 0);
     let users = ix.push("Users", drive, 0, base, 1, 0);
     let me = ix.push("Demo", users, 0, base, 1, 0);
@@ -36,7 +36,7 @@ fn main() {
     let arch = ix.push("Archive", me, 0, base, 1, 0);
     for i in 0..4000 {
         let name = format!("{} {} {:03}.{}", words[rnd(15) as usize], words[rnd(15) as usize], i % 1000, exts[rnd(10) as usize]);
-        ix.push(&name, arch, 1000 + rnd(9_000_000), base + 86_400 * rnd(900) as i64, 0, 0);
+        ix.push(&name, arch, 1000 + rnd(9_000_000), base + 86_400 * (700 - (rnd(700) * rnd(700) / 700) as i64) - rnd(80_000) as i64, 0, 0);
     }
     // a few cloud files so the source badges show
     for (src, label) in [(1u8, "Google Drive"), (2, "OneDrive"), (3, "Dropbox")] {
