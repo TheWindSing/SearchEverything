@@ -201,7 +201,7 @@ pub fn run() {
 #[path = "daemon_mac.rs"]
 mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::run;
+pub use mac::{is_hidden_volume, run};
 
 pub fn sync_cloud() -> Vec<String> {
     let mut log = Vec::new();

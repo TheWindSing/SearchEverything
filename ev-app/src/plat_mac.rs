@@ -46,6 +46,7 @@ pub fn load_fonts(fonts: &mut eframe::egui::FontDefinitions) -> Vec<String> {
         ("cjk", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
         ("jp", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
         ("kr", "/System/Library/Fonts/AppleSDGothicNeo.ttc", 0),
+        ("ding", "/System/Library/Fonts/ZapfDingbats.ttf", 0), // the close button's cross is only in this one
     ] {
         if let Some(d) = map_font(file) {
             let mut fd = eframe::egui::FontData::from_static(d);

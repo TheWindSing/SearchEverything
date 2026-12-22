@@ -68,7 +68,7 @@ fn drives() -> Vec<(String, u64, u64)> {
     let mut v: Vec<_> = one("Mac".into(), std::path::Path::new("/")).into_iter().collect();
     for e in std::fs::read_dir("/Volumes").into_iter().flatten().flatten() {
         // the start-up disk is a link in /Volumes
-        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) { v.extend(one(e.file_name().to_string_lossy().into_owned(), &e.path())); }
+        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) && !crate::daemon::is_hidden_volume(&e.path()) { v.extend(one(e.file_name().to_string_lossy().into_owned(), &e.path())); }
     }
     v
 }

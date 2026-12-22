@@ -51,7 +51,7 @@ fn mounted_roots() -> Vec<String> {
 }
 
 /// System volumes macOS hides from the Finder (Recovery, Preboot, VM, Update ...: mount flag "nobrowse"). Walking them can block.
-fn is_hidden_volume(p: &std::path::Path) -> bool {
+pub fn is_hidden_volume(p: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     const MNT_DONTBROWSE: u32 = 0x0010_0000;
     let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return true };

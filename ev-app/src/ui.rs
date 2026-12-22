@@ -1314,7 +1314,7 @@ impl eframe::App for App {
                         acts.push(Act::SyncCloud);
                     }
                     ui.separator();
-                    if mi(ui, "AI Search Settings...", "", true) {
+                    if AI && mi(ui, "AI Search Settings...", "", true) {
                         acts.push(Act::Options(Tab::Ai));
                     }
                     if mi(ui, "Compare Two Folders...", "", true) {
