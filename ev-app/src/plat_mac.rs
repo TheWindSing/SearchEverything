@@ -178,3 +178,11 @@ pub fn is_cloud_placeholder(path: &str) -> bool {
     if name.starts_with('.') && name.ends_with(".icloud") { return true; }
     match std::fs::symlink_metadata(path) { Ok(m) => m.st_flags() & SF_DATALESS != 0, Err(_) => true }
 }
+/// Returns `true` when macOS is using Dark appearance (`AppleInterfaceStyle == "Dark"`).
+pub fn system_dark() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("Dark"))
+        .unwrap_or(false)
+}

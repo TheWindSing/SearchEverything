@@ -100,3 +100,38 @@ pub fn is_cloud_placeholder(path: &str) -> bool {
     use std::os::windows::fs::MetadataExt;
     match std::fs::metadata(path) { Ok(m) => m.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0, Err(_) => true }
 }
+/// Returns `true` when Windows is using Dark mode for apps (`AppsUseLightTheme == 0`).
+pub fn system_dark() -> bool {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: isize,
+            lpSubKey: *const u16,
+            lpValue: *const u16,
+            dwFlags: u32,
+            pdwType: *mut u32,
+            pvData: *mut core::ffi::c_void,
+            pcbData: *mut u32,
+        ) -> i32;
+    }
+    const HKEY_CURRENT_USER: isize = (-2147483647i32) as isize;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+        .encode_utf16()
+        .collect();
+    let value: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
+    let mut data: u32 = 1;
+    let mut size: u32 = core::mem::size_of::<u32>() as u32;
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            core::ptr::null_mut(),
+            (&mut data as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    if rc == 0 { data == 0 } else { false }
+}

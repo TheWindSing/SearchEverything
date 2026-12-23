@@ -1,5 +1,5 @@
 use crate::daemon::{cloud_path, local_path, mounted_path};
-use crate::settings::Settings;
+use crate::settings::{Settings, ThemeMode};
 use crate::tray;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Stroke, Ui};
 use ev_index::{Index, Opts, DIR, SIZE_UNKNOWN};
@@ -129,7 +129,7 @@ enum Act {
     Recent,
     Open(bool),
     Toggled,
-    Theme(bool),
+    Theme(ThemeMode),
     NewTab,
     CloseTab(usize),
     SwitchTab(usize),
@@ -160,6 +160,7 @@ struct App {
     scroll_off: f32,
     view_h: f32,
     last_check: Instant,
+    last_theme_check: Instant,
     meta: HashMap<(u8, u32), (u64, i64)>,
     textures: HashMap<String, Option<egui::TextureHandle>>,
     tx: Sender<Msg>,
@@ -211,6 +212,14 @@ enum Confirm { Rebuild, Exit }
 
 fn f(s: f32) -> FontId {
     FontId::new(s * fscale(), FontFamily::Proportional)
+}
+
+fn resolve_dark(mode: ThemeMode) -> bool {
+    match mode {
+        ThemeMode::System => crate::plat::system_dark(),
+        ThemeMode::Light => false,
+        ThemeMode::Dark => true,
+    }
 }
 
 fn setup(ctx: &egui::Context) {
@@ -330,7 +339,7 @@ impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> App {
         let (tx, rx) = channel();
         let settings = Settings::load();
-        DARK.store(settings.dark, Ordering::Relaxed);
+        DARK.store(resolve_dark(settings.theme), Ordering::Relaxed);
         FONT_PCT.store(settings.font_pct, Ordering::Relaxed);
         setup(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(settings.zoom);
@@ -350,6 +359,7 @@ impl App {
             scroll_off: 0.0,
             view_h: 400.0,
             last_check: Instant::now() - std::time::Duration::from_secs(10),
+            last_theme_check: Instant::now(),
             meta: HashMap::new(),
             textures: HashMap::new(),
             tx,
@@ -408,7 +418,7 @@ impl App {
             a.settings.startup = true;
             set_startup(true);
         }
-        DARK.store(a.settings.dark, Ordering::Relaxed);
+        DARK.store(resolve_dark(a.settings.theme), Ordering::Relaxed);
         apply_theme(&cc.egui_ctx);
         a.welcome = !a.settings.welcomed;
         a.settings.show_filter = true;
@@ -418,7 +428,7 @@ impl App {
         if let Ok(t) = std::env::var("EV_TEST") {
             for k in t.split(',') {
                 match k {
-                    "dark" => { a.settings.dark = true; DARK.store(true, Ordering::Relaxed); apply_theme(&cc.egui_ctx); }
+                    "dark" => { a.settings.theme = ThemeMode::Dark; DARK.store(true, Ordering::Relaxed); apply_theme(&cc.egui_ctx); }
                     "nowelcome" => a.welcome = false,
                     "dash" => { a.welcome = false; a.dash.on = true; a.dash_q = a.query.clone(); }
                     "ai" => { a.welcome = false; a.ai.on = true; }
@@ -750,9 +760,9 @@ impl App {
                     self.open_row(h, parent);
                 }
             }
-            Act::Theme(d) => {
-                self.settings.dark = d;
-                DARK.store(d, Ordering::Relaxed);
+            Act::Theme(m) => {
+                self.settings.theme = m;
+                DARK.store(resolve_dark(m), Ordering::Relaxed);
                 apply_theme(ctx);
                 self.settings.save();
             }
@@ -924,6 +934,14 @@ impl eframe::App for App {
         if foc && !self.was_focused {
             self.focus_search = true;
             self.select_all = true;
+        }
+        if self.settings.theme == ThemeMode::System && ((foc && !self.was_focused) || self.last_theme_check.elapsed().as_secs() >= 2) {
+            self.last_theme_check = Instant::now();
+            let d = crate::plat::system_dark();
+            if d != dk() {
+                DARK.store(d, Ordering::Relaxed);
+                apply_theme(ctx);
+            }
         }
         self.was_focused = foc;
         self.sync_tabs(false);
@@ -1183,10 +1201,12 @@ impl eframe::App for App {
                         acts.push(Act::Details);
                     }
                     ui.menu_button("Theme", |ui| {
-                        let mut l = !self.settings.dark;
-                        if mc(ui, &mut l, "Light", "") { acts.push(Act::Theme(false)); }
-                        let mut d = self.settings.dark;
-                        if mc(ui, &mut d, "Dark", "") { acts.push(Act::Theme(true)); }
+                        let mut s = self.settings.theme == ThemeMode::System;
+                        if mc(ui, &mut s, "Follow System", "") { acts.push(Act::Theme(ThemeMode::System)); }
+                        let mut l = self.settings.theme == ThemeMode::Light;
+                        if mc(ui, &mut l, "Light", "") { acts.push(Act::Theme(ThemeMode::Light)); }
+                        let mut d = self.settings.theme == ThemeMode::Dark;
+                        if mc(ui, &mut d, "Dark", "") { acts.push(Act::Theme(ThemeMode::Dark)); }
                     });
                     if mc(ui, &mut self.settings.show_status, "Status Bar", "") {
                         acts.push(Act::Toggled);
@@ -2024,11 +2044,14 @@ impl App {
                 ui.add_space(6.0);
                 ui.label("Theme:");
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(!self.settings.dark, "  Light  ").clicked() {
-                        acts.push(Act::Theme(false));
+                    if ui.selectable_label(self.settings.theme == ThemeMode::System, "  Follow System  ").clicked() {
+                        acts.push(Act::Theme(ThemeMode::System));
                     }
-                    if ui.selectable_label(self.settings.dark, "  Dark  ").clicked() {
-                        acts.push(Act::Theme(true));
+                    if ui.selectable_label(self.settings.theme == ThemeMode::Light, "  Light  ").clicked() {
+                        acts.push(Act::Theme(ThemeMode::Light));
+                    }
+                    if ui.selectable_label(self.settings.theme == ThemeMode::Dark, "  Dark  ").clicked() {
+                        acts.push(Act::Theme(ThemeMode::Dark));
                     }
                 });
                 ui.add_space(6.0);
