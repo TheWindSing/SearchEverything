@@ -13,6 +13,30 @@ pub fn is_zh() -> bool { ZH.load(Ordering::Relaxed) }
 pub fn set_zh(zh: bool) { ZH.store(zh, Ordering::Relaxed); }
 pub fn tr<'a>(zh: &'a str, en: &'a str) -> &'a str { if is_zh() { zh } else { en } }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+impl ThemeMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemeMode::System => "system",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "system" => Some(ThemeMode::System),
+            "light" => Some(ThemeMode::Light),
+            "dark" => Some(ThemeMode::Dark),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Settings {
     pub lang: Lang,
@@ -25,7 +49,7 @@ pub struct Settings {
     pub zoom: f32,
     pub font_pct: u32,
     pub rescan_enabled: bool, pub rescan_minutes: u32, pub pause_busy: bool, pub busy_cpu: u32, pub free_min: u32,
-    pub dark: bool, pub details: bool, pub banner_dismissed: bool, pub welcomed: bool, pub ai_prompted: bool, pub update_check: bool, pub update_last: i64, pub update_skip: String, pub history: Vec<String>,
+    pub theme: ThemeMode, pub details: bool, pub banner_dismissed: bool, pub welcomed: bool, pub ai_prompted: bool, pub update_check: bool, pub update_last: i64, pub update_skip: String, pub history: Vec<String>,
     pub tabs: Vec<String>, pub tab_cur: usize,
 }
 impl Default for Settings {
@@ -35,7 +59,7 @@ impl Default for Settings {
             cols: [300.0, 520.0, 90.0, 150.0, 110.0], col_vis: [true, true, true, true, false],
             bookmarks: vec![("今天修改".into(), "dm:today file:".into()), ("大文件 (大于 1 GB)".into(), "size:>1gb file:".into()), ("仅云端文件".into(), "cloud: file:".into())],
             zoom: 1.0, font_pct: 100, rescan_enabled: true, rescan_minutes: 10, pause_busy: true, busy_cpu: 50, free_min: 5,
-            dark: false, details: true, banner_dismissed: false, welcomed: false, ai_prompted: false, update_check: true, update_last: 0, update_skip: String::new(), history: vec![], tabs: vec![], tab_cur: 0 }
+            theme: ThemeMode::System, details: true, banner_dismissed: false, welcomed: false, ai_prompted: false, update_check: true, update_last: 0, update_skip: String::new(), history: vec![], tabs: vec![], tab_cur: 0 }
     }
 }
 fn path() -> std::path::PathBuf { ev_cloud::data_dir().join("settings.json") }
@@ -56,7 +80,12 @@ impl Settings {
         if let Some(a) = v["bookmarks"].as_array() {
             s.bookmarks = a.iter().filter_map(|x| Some((x["name"].as_str()?.to_string(), x["query"].as_str()?.to_string()))).collect();
         }
-        s.dark = b("dark", s.dark); s.details = b("details", s.details); s.banner_dismissed = b("banner_dismissed", s.banner_dismissed); s.welcomed = b("welcomed", s.welcomed); s.ai_prompted = b("ai_prompted", s.ai_prompted);
+        if let Some(t) = v["theme"].as_str().and_then(ThemeMode::parse) {
+            s.theme = t;
+        } else if let Some(d) = v["dark"].as_bool() {
+            s.theme = if d { ThemeMode::Dark } else { ThemeMode::Light };
+        }
+        s.details = b("details", s.details); s.banner_dismissed = b("banner_dismissed", s.banner_dismissed); s.welcomed = b("welcomed", s.welcomed); s.ai_prompted = b("ai_prompted", s.ai_prompted);
         s.update_check = b("update_check", s.update_check); s.update_last = v["update_last"].as_i64().unwrap_or(0); s.update_skip = v["update_skip"].as_str().unwrap_or("").into();
         if let Some(a) = v["history"].as_array() { s.history = a.iter().filter_map(|x| x.as_str().map(String::from)).take(30).collect(); }
         if let Some(a) = v["tabs"].as_array() { s.tabs = a.iter().filter_map(|x| x.as_str().map(String::from)).take(20).collect(); }
@@ -74,7 +103,7 @@ impl Settings {
         let v = json!({"lang": match self.lang { Lang::Zh => "zh", Lang::En => "en" }, "case": self.case, "word": self.word, "path": self.path, "regex": self.regex, "show_filter": self.show_filter,
             "show_status": self.show_status, "close_to_tray": self.close_to_tray, "minimize_to_tray": self.minimize_to_tray,
             "show_tray": self.show_tray, "always_on_top": self.always_on_top, "hotkey": self.hotkey, "startup": self.startup,
-            "cols": self.cols, "col_vis": self.col_vis, "zoom": self.zoom, "font_pct": self.font_pct, "rescan_enabled": self.rescan_enabled, "rescan_minutes": self.rescan_minutes, "pause_busy": self.pause_busy, "free_min": self.free_min, "busy_cpu": self.busy_cpu, "dark": self.dark, "details": self.details, "banner_dismissed": self.banner_dismissed, "welcomed": self.welcomed, "ai_prompted": self.ai_prompted, "update_check": self.update_check, "update_last": self.update_last, "update_skip": self.update_skip, "history": self.history, "tabs": self.tabs, "tab_cur": self.tab_cur,
+            "cols": self.cols, "col_vis": self.col_vis, "zoom": self.zoom, "font_pct": self.font_pct, "rescan_enabled": self.rescan_enabled, "rescan_minutes": self.rescan_minutes, "pause_busy": self.pause_busy, "free_min": self.free_min, "busy_cpu": self.busy_cpu, "theme": self.theme.as_str(), "details": self.details, "banner_dismissed": self.banner_dismissed, "welcomed": self.welcomed, "ai_prompted": self.ai_prompted, "update_check": self.update_check, "update_last": self.update_last, "update_skip": self.update_skip, "history": self.history, "tabs": self.tabs, "tab_cur": self.tab_cur,
             "bookmarks": self.bookmarks.iter().map(|(n, q)| json!({"name": n, "query": q})).collect::<Vec<_>>()});
         std::fs::write(path(), serde_json::to_string_pretty(&v).unwrap()).ok();
     }
