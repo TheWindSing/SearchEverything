@@ -34,7 +34,7 @@ pub(super) struct Dash {
     per_src: [(u64, u64); 3],
     top: Vec<(u64, String, (u8, u32))>,
     drives: Vec<(String, u64, u64)>,
-    stamp: Option<[Option<SystemTime>; 3]>,
+    pub(super) stamp: Option<[Option<SystemTime>; 3]>,
     day: i64,
 }
 impl Default for Dash {
