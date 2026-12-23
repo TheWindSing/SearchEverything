@@ -25,13 +25,16 @@ impl App {
     pub(super) fn update_text(&self) -> String {
         let s = self.up.lock().unwrap();
         match &s.state {
-            State::Idle => format!("Version {}", update::version()),
-            State::Checking => "Looking for a new version...".into(),
-            State::Newest => format!("Version {} is the newest version", update::version()),
-            State::Available => format!("Version {} is available", s.release.as_ref().map(|r| r.version.as_str()).unwrap_or("")),
-            State::Downloading(p) => format!("Downloading the update: {:.0}%", p * 100.0),
-            State::Installing => os!("Installing. Windows may ask for permission...", "Installing...").into(),
-            State::Quit => "Restarting...".into(),
+            State::Idle => format!("{} {}", tr("版本", "Version"), update::version()),
+            State::Checking => tr("正在检查新版本...", "Looking for a new version...").into(),
+            State::Newest => if is_zh() { format!("版本 {} 已是最新版本", update::version()) } else { format!("Version {} is the newest version", update::version()) },
+            State::Available => {
+                let v = s.release.as_ref().map(|r| r.version.as_str()).unwrap_or("");
+                if is_zh() { format!("有新版本 {v} 可用") } else { format!("Version {v} is available") }
+            }
+            State::Downloading(p) => format!("{}: {:.0}%", tr("正在下载更新", "Downloading the update"), p * 100.0),
+            State::Installing => tr(os!("正在安装，Windows 可能会请求权限...", "正在安装..."), os!("Installing. Windows may ask for permission...", "Installing...")).into(),
+            State::Quit => tr("正在重启...", "Restarting...").into(),
             State::Failed(e) => e.clone(),
         }
     }
@@ -57,15 +60,15 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &state {
                     State::Available => {
-                        if primary(ui, if update::can_install() { "Update now" } else { "Open download page" }) { acts.push(Act::Update); }
-                        if secondary(ui, "Skip this version") { self.settings.update_skip = rel.as_ref().map(|r| r.version.clone()).unwrap_or_default(); self.settings.save(); }
-                        if ui.link("What is new").clicked() { open_url(&update::releases_page()); }
+                        if primary(ui, if update::can_install() { tr("立即更新", "Update now") } else { tr("打开下载页", "Open download page") }) { acts.push(Act::Update); }
+                        if secondary(ui, tr("跳过此版本", "Skip this version")) { self.settings.update_skip = rel.as_ref().map(|r| r.version.clone()).unwrap_or_default(); self.settings.save(); }
+                        if ui.link(tr("更新内容", "What is new")).clicked() { open_url(&update::releases_page()); }
                     }
                     State::Failed(_) => {
-                        if secondary(ui, "Close") { self.up_asked = false; let mut s = self.up.lock().unwrap(); s.state = State::Idle; s.release = None; }
-                        if ui.link("Open download page").clicked() { open_url(&update::releases_page()); }
+                        if secondary(ui, tr("关闭", "Close")) { self.up_asked = false; let mut s = self.up.lock().unwrap(); s.state = State::Idle; s.release = None; }
+                        if ui.link(tr("打开下载页", "Open download page")).clicked() { open_url(&update::releases_page()); }
                     }
-                    State::Newest => { if secondary(ui, "Close") { self.up_asked = false; } }
+                    State::Newest => { if secondary(ui, tr("关闭", "Close")) { self.up_asked = false; } }
                     _ => {}
                 });
             });

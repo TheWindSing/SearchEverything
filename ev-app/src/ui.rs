@@ -1,5 +1,5 @@
 use crate::daemon::{cloud_path, local_path, mounted_path};
-use crate::settings::Settings;
+pub(super) use crate::settings::{is_zh, set_zh, tr, Lang, Settings};
 use crate::tray;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Modifiers, Stroke, Ui};
 use ev_index::{Index, Opts, DIR, SIZE_UNKNOWN};
@@ -41,23 +41,26 @@ fn markbg() -> Color32 { pick((254, 240, 138), (110, 90, 0)) }
 fn src_color(i: u8) -> Color32 { match i { 1 => Color32::from_rgb(26, 115, 232), 2 => Color32::from_rgb(0, 120, 212), 3 => Color32::from_rgb(0, 97, 255), _ => Color32::from_rgb(107, 114, 128) } }
 
 
-const COLS: [&str; 5] = ["Name", "Path", "Size", "Date Modified", "Source"];
+const COLS_ZH: [&str; 5] = ["名称", "路径", "大小", "修改日期", "来源"];
+const COLS_EN: [&str; 5] = ["Name", "Path", "Size", "Date Modified", "Source"];
+fn col_name(i: usize) -> &'static str { if is_zh() { COLS_ZH[i] } else { COLS_EN[i] } }
 
 pub fn message(text: &str) { crate::plat::message(text) }
 fn open_url(u: &str) { crate::plat::open_url(u) }
 
-const FILTERS: [(&str, &str); 10] = [
-    ("Everything", ""),
-    ("Audio", "ext:aac;ac3;aif;aifc;aiff;au;cda;dts;fla;flac;it;m1a;m2a;m3u;m4a;mid;midi;mka;mod;mp2;mp3;mpa;ogg;ra;rmi;snd;spc;umx;voc;wav;wma;xm"),
-    ("Compressed", "ext:7z;ace;arj;bz2;cab;gz;gzip;jar;r00;r01;r02;r03;r04;rar;tar;tgz;z;zip"),
-    ("Document", "ext:c;cc;chm;cpp;csv;cxx;doc;docm;docx;dot;dotm;dotx;h;hpp;htm;html;hxx;ini;java;lua;mht;mhtml;ods;odt;odp;pdf;potx;potm;ppam;ppsm;ppsx;pps;ppt;pptm;pptx;rtf;sldm;sldx;thmx;txt;vsd;vsdm;vsdx;vst;vstm;vstx;wbk;wps;wri;xlam;xls;xlsb;xlsm;xlsx;xltm;xltx;xml"),
-    ("Executable", os!("ext:bat;cmd;exe;msi;scr", "ext:app;command;dmg;pkg;sh;exe;msi")),
-    ("Folder", "dir:"),
-    ("Picture", "ext:ani;bmp;gif;ico;jpe;jpeg;jpg;pcx;png;psd;tga;tif;tiff;webp;wmf"),
-    ("Video", "ext:3g2;3gp;3gp2;3gpp;amr;asf;avi;bdmv;bik;d2v;divx;drc;dsa;dsm;dss;dsv;evo;f4v;flc;fli;flic;flv;hdmov;ifo;ivf;m1v;m2p;m2t;m2ts;m2v;m4b;m4p;m4v;mkv;mp2v;mp4;mpe;mpeg;mpg;mpls;mpv2;mpv4;mov;mts;ogm;ogv;pss;pva;qt;ram;ratdvd;rm;rmm;rmvb;roq;rpm;smil;smk;swf;tp;tpr;ts;vob;vp6;webm;wm;wmp;wmv"),
-    ("Cloud drives", "cloud:"),
-    (os!("This PC only", "This Mac only"), "local:"),
+const FILTERS: [(&str, &str, &str); 10] = [
+    ("全部", "Everything", ""),
+    ("音频", "Audio", "ext:aac;ac3;aif;aifc;aiff;au;cda;dts;fla;flac;it;m1a;m2a;m3u;m4a;mid;midi;mka;mod;mp2;mp3;mpa;ogg;ra;rmi;snd;spc;umx;voc;wav;wma;xm"),
+    ("压缩包", "Compressed", "ext:7z;ace;arj;bz2;cab;gz;gzip;jar;r00;r01;r02;r03;r04;rar;tar;tgz;z;zip"),
+    ("文档", "Document", "ext:c;cc;chm;cpp;csv;cxx;doc;docm;docx;dot;dotm;dotx;h;hpp;htm;html;hxx;ini;java;lua;mht;mhtml;ods;odt;odp;pdf;potx;potm;ppam;ppsm;ppsx;pps;ppt;pptm;pptx;rtf;sldm;sldx;thmx;txt;vsd;vsdm;vsdx;vst;vstm;vstx;wbk;wps;wri;xlam;xls;xlsb;xlsm;xlsx;xltm;xltx;xml"),
+    ("可执行文件", "Executable", os!("ext:bat;cmd;exe;msi;scr", "ext:app;command;dmg;pkg;sh;exe;msi")),
+    ("文件夹", "Folder", "dir:"),
+    ("图片", "Picture", "ext:ani;bmp;gif;ico;jpe;jpeg;jpg;pcx;png;psd;tga;tif;tiff;webp;wmf"),
+    ("视频", "Video", "ext:3g2;3gp;3gp2;3gpp;amr;asf;avi;bdmv;bik;d2v;divx;drc;dsa;dsm;dss;dsv;evo;f4v;flc;fli;flic;flv;hdmov;ifo;ivf;m1v;m2p;m2t;m2ts;m2v;m4b;m4p;m4v;mkv;mp2v;mp4;mpe;mpeg;mpg;mpls;mpv2;mpv4;mov;mts;ogm;ogv;pss;pva;qt;ram;ratdvd;rm;rmm;rmvb;roq;rpm;smil;smk;swf;tp;tpr;ts;vob;vp6;webm;wm;wmp;wmv"),
+    ("云盘", "Cloud drives", "cloud:"),
+    (os!("仅本机", "仅此 Mac"), os!("This PC only", "This Mac only"), "local:"),
 ];
+fn filter_name(i: usize) -> &'static str { if is_zh() { FILTERS[i].0 } else { FILTERS[i].1 } }
 
 struct Src {
     ix: Index,
@@ -130,6 +133,7 @@ enum Act {
     Open(bool),
     Toggled,
     Theme(bool),
+    Lang(Lang),
     NewTab,
     CloseTab(usize),
     SwitchTab(usize),
@@ -299,7 +303,9 @@ fn now_secs() -> i64 {
     SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 fn dur(s: i64) -> String {
-    if s < 60 { format!("{s} s") } else { format!("{} min {} s", s / 60, s % 60) }
+    if is_zh() {
+        if s < 60 { format!("{s} 秒") } else { format!("{} 分 {} 秒", s / 60, s % 60) }
+    } else if s < 60 { format!("{s} s") } else { format!("{} min {} s", s / 60, s % 60) }
 }
 fn thousands(n: usize) -> String {
     let s = n.to_string();
@@ -314,7 +320,7 @@ fn thousands(n: usize) -> String {
 }
 fn human(n: u64) -> String {
     if n < 1024 {
-        return format!("{n} bytes");
+        return format!("{n} {}", tr("字节", "bytes"));
     }
     let u = ["KB", "MB", "GB", "TB"];
     let mut v = n as f64 / 1024.0;
@@ -488,7 +494,7 @@ impl App {
         let t = Instant::now();
         let o = self.opts();
         let (rest, cterm) = split_content(&self.query);
-        let full = format!("{} {}", FILTERS[self.filter].1, rest);
+        let full = format!("{} {}", FILTERS[self.filter].2, rest);
         let mut lists: Vec<Vec<u32>> = Vec::new();
         for (si, s) in self.srcs.iter().enumerate() {
             let ord = if s.order.len() == s.ix.entries.len() { Some(&s.order[..]) } else { None };
@@ -507,7 +513,7 @@ impl App {
             self.hits = Hits::from_vec(fuzzy_hits(&self.srcs, &self.query));
             if !self.hits.is_empty() {
                 self.fuzzy = true;
-                self.toast("No exact matches - showing similar names");
+                self.toast(tr("无精确匹配，已显示相似文件名", "No exact matches - showing similar names"));
             }
         }
         self.special = None;
@@ -627,12 +633,12 @@ impl App {
             Act::CopyFull => {
                 let t = self.names_of(|s, h| Some(s.full_path(h)));
                 ctx.copy_text(t);
-                self.toast("Copied full path");
+                self.toast(tr("已复制完整路径", "Copied full path"));
             }
             Act::CopyPath => {
                 let t = self.names_of(|s, h| Some(ev_index::parent_of(&s.full_path(h)).to_string()));
                 ctx.copy_text(t);
-                self.toast("Copied path");
+                self.toast(tr("已复制路径", "Copied path"));
             }
             Act::CopyName => {
                 let t = self.names_of(|s, h| {
@@ -640,13 +646,13 @@ impl App {
                     Some(ix.name(&ix.entries[h.1 as usize]).to_string())
                 });
                 ctx.copy_text(t);
-                self.toast("Copied name");
+                self.toast(tr("已复制名称", "Copied name"));
             }
             Act::CopyLink => {
                 let t = self.names_of(|s, h| s.srcs[h.0 as usize].ix.links.get(&h.1).cloned());
                 let none = t.is_empty();
                 ctx.copy_text(t);
-                self.toast(if none { "No web link for this item" } else { "Copied web link" });
+                self.toast(if none { tr("此项没有网页链接", "No web link for this item") } else { tr("已复制网页链接", "Copied web link") });
             }
             Act::SelectAll => {
                 self.sel = (0..self.rows().len()).collect();
@@ -675,7 +681,7 @@ impl App {
                 self.sel.clear();
             }
             Act::SyncCloud => {
-                self.toast("Syncing cloud drives...");
+                self.toast(tr("正在同步云盘...", "Syncing cloud drives..."));
                 let tx = self.tx.clone();
                 let c = ctx.clone();
                 std::thread::spawn(move || {
@@ -689,14 +695,14 @@ impl App {
                 std::fs::write(ev_cloud::data_dir().join("rescan.flag"), b"1").ok();
                 self.scan.scanning = true;
                 self.scan.started = 0;
-                self.log.push("Re-scanning drives...".into());
-                self.toast("Re-scanning drives...");
+                self.log.push(tr("正在重新扫描磁盘...", "Re-scanning drives...").into());
+                self.toast(tr("正在重新扫描磁盘...", "Re-scanning drives..."));
             }
             Act::Rebuild => {
-                self.toast("Rebuilding the index...");
+                self.toast(tr("正在重建索引...", "Rebuilding the index..."));
                 std::fs::write(ev_cloud::data_dir().join("rebuild.flag"), b"1").ok();
                 std::fs::write(ev_cloud::data_dir().join("rescan.flag"), b"1").ok();
-                self.log.push("Index rebuild requested (done by the background indexer)".into());
+                self.log.push(tr("已请求重建索引（由后台索引器执行）", "Index rebuild requested (done by the background indexer)").into());
             }
             Act::Refresh => {
                 self.last_key = "\u{0}".into();
@@ -754,6 +760,12 @@ impl App {
                 self.settings.dark = d;
                 DARK.store(d, Ordering::Relaxed);
                 apply_theme(ctx);
+                self.settings.save();
+            }
+            Act::Lang(l) => {
+                self.settings.lang = l;
+                set_zh(l == Lang::Zh);
+                self.dash.stamp = None;
                 self.settings.save();
             }
             Act::NewTab => self.new_tab(),
@@ -851,7 +863,7 @@ impl App {
     }
     fn export(&self) {
         if let Some(p) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).set_file_name("results.csv").save_file() {
-            let mut s = String::from("Name,Path,Size,Date Modified\r\n");
+            let mut s = String::from(tr("名称,路径,大小,修改日期\r\n", "Name,Path,Size,Date Modified\r\n"));
             for h in self.rows().iter().take(1_000_000) {
                 let ix = &self.srcs[h.0 as usize].ix;
                 let e = &ix.entries[h.1 as usize];
@@ -1104,194 +1116,194 @@ impl eframe::App for App {
         // ---------------------------------------------------------------- menu bar
         egui::Panel::top("menubar").exact_size(26.0 * fscale().max(1.0)).frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin::symmetric(2, 0))).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("File", |ui| {
+                ui.menu_button(tr("文件", "File"), |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "New Tab", os!("Ctrl+T", "Cmd+T"), true) {
+                    if mi(ui, tr("新建标签页", "New Tab"), os!("Ctrl+T", "Cmd+T"), true) {
                         acts.push(Act::NewTab);
                     }
-                    if mi(ui, "Close Tab", os!("Ctrl+Shift+W", "Cmd+Shift+W"), true) {
+                    if mi(ui, tr("关闭标签页", "Close Tab"), os!("Ctrl+Shift+W", "Cmd+Shift+W"), true) {
                         acts.push(Act::CloseTab(self.cur_tab));
                     }
-                    if mi(ui, "New Search Window", os!("Ctrl+N", "Cmd+N"), true) {
+                    if mi(ui, tr("新建搜索窗口", "New Search Window"), os!("Ctrl+N", "Cmd+N"), true) {
                         acts.push(Act::NewWindow);
                     }
                     ui.separator();
-                    mi(ui, "Open File List...", os!("Ctrl+O", "Cmd+O"), false);
-                    mi(ui, "Close File List", "", false);
+                    mi(ui, tr("打开文件列表...", "Open File List..."), os!("Ctrl+O", "Cmd+O"), false);
+                    mi(ui, tr("关闭文件列表", "Close File List"), "", false);
                     ui.separator();
-                    if mi(ui, "Export...", os!("Ctrl+E", "Cmd+E"), true) {
+                    if mi(ui, tr("导出...", "Export..."), os!("Ctrl+E", "Cmd+E"), true) {
                         acts.push(Act::Export);
                     }
                     ui.separator();
                     #[cfg(windows)]
                     {
-                        if mi(ui, "Run as Administrator", "", true) {
+                        if mi(ui, tr("以管理员身份运行", "Run as Administrator"), "", true) {
                             acts.push(Act::RunAdmin);
                         }
                         ui.separator();
                     }
-                    if mi(ui, "Close", os!("Ctrl+W", "Cmd+W"), true) {
+                    if mi(ui, tr("关闭", "Close"), os!("Ctrl+W", "Cmd+W"), true) {
                         acts.push(Act::Hide);
                     }
-                    if mi(ui, "Exit", os!("Ctrl+Q", "Cmd+Q"), true) {
+                    if mi(ui, tr("退出", "Exit"), os!("Ctrl+Q", "Cmd+Q"), true) {
                         acts.push(Act::Exit);
                     }
                 });
-                ui.menu_button("Edit", |ui| {
+                ui.menu_button(tr("编辑", "Edit"), |ui| {
                     ui.set_min_width(260.0);
-                    mi(ui, "Cut", os!("Ctrl+X", "Cmd+X"), false);
-                    if mi(ui, "Copy", os!("Ctrl+C", "Cmd+C"), true) {
+                    mi(ui, tr("剪切", "Cut"), os!("Ctrl+X", "Cmd+X"), false);
+                    if mi(ui, tr("复制", "Copy"), os!("Ctrl+C", "Cmd+C"), true) {
                         acts.push(Act::CopyFull);
                     }
-                    mi(ui, "Paste", os!("Ctrl+V", "Cmd+V"), false);
+                    mi(ui, tr("粘贴", "Paste"), os!("Ctrl+V", "Cmd+V"), false);
                     ui.separator();
-                    if mi(ui, "Select All", os!("Ctrl+A", "Cmd+A"), true) {
+                    if mi(ui, tr("全选", "Select All"), os!("Ctrl+A", "Cmd+A"), true) {
                         acts.push(Act::SelectAll);
                     }
-                    if mi(ui, "Invert Selection", os!("Ctrl+Shift+I", "Cmd+Shift+I"), true) {
+                    if mi(ui, tr("反向选择", "Invert Selection"), os!("Ctrl+Shift+I", "Cmd+Shift+I"), true) {
                         acts.push(Act::Invert);
                     }
                     ui.separator();
-                    if mi(ui, "Copy Full Path and Name", "", true) {
+                    if mi(ui, tr("复制完整路径和名称", "Copy Full Path and Name"), "", true) {
                         acts.push(Act::CopyFull);
                     }
-                    if mi(ui, "Copy Path", "", true) {
+                    if mi(ui, tr("复制路径", "Copy Path"), "", true) {
                         acts.push(Act::CopyPath);
                     }
-                    if mi(ui, "Copy Name", "", true) {
+                    if mi(ui, tr("复制名称", "Copy Name"), "", true) {
                         acts.push(Act::CopyName);
                     }
-                    if mi(ui, "Copy Web Link (cloud files)", "", true) {
+                    if mi(ui, tr("复制网页链接（云端文件）", "Copy Web Link (cloud files)"), "", true) {
                         acts.push(Act::CopyLink);
                     }
                 });
-                ui.menu_button("View", |ui| {
+                ui.menu_button(tr("视图", "View"), |ui| {
                     ui.set_min_width(240.0);
-                    if mc(ui, &mut self.settings.show_filter, "Filter Bar", "") {
+                    if mc(ui, &mut self.settings.show_filter, tr("筛选栏", "Filter Bar"), "") {
                         acts.push(Act::Toggled);
                     }
                     let mut db = self.dash.on;
-                    if mc(ui, &mut db, "Dashboard", os!("Ctrl+D", "Cmd+D")) {
+                    if mc(ui, &mut db, tr("概览仪表盘", "Dashboard"), os!("Ctrl+D", "Cmd+D")) {
                         acts.push(Act::Dashboard);
                     }
                     let mut ai = self.ai.on;
-                    if AI && mc(ui, &mut ai, "AI Search", "Ctrl+J") {
+                    if AI && mc(ui, &mut ai, tr("AI 搜索", "AI Search"), "Ctrl+J") {
                         acts.push(Act::AiToggle);
                     }
                     let mut dt = self.settings.details;
-                    if mc(ui, &mut dt, "Details Pane", os!("Alt+P", "Option+P")) {
+                    if mc(ui, &mut dt, tr("详情面板", "Details Pane"), os!("Alt+P", "Option+P")) {
                         acts.push(Act::Details);
                     }
-                    ui.menu_button("Theme", |ui| {
+                    ui.menu_button(tr("主题", "Theme"), |ui| {
                         let mut l = !self.settings.dark;
-                        if mc(ui, &mut l, "Light", "") { acts.push(Act::Theme(false)); }
+                        if mc(ui, &mut l, tr("浅色", "Light"), "") { acts.push(Act::Theme(false)); }
                         let mut d = self.settings.dark;
-                        if mc(ui, &mut d, "Dark", "") { acts.push(Act::Theme(true)); }
+                        if mc(ui, &mut d, tr("深色", "Dark"), "") { acts.push(Act::Theme(true)); }
                     });
-                    if mc(ui, &mut self.settings.show_status, "Status Bar", "") {
+                    if mc(ui, &mut self.settings.show_status, tr("状态栏", "Status Bar"), "") {
                         acts.push(Act::Toggled);
                     }
                     ui.separator();
-                    ui.menu_button("Window Size", |ui| {
-                        if mi(ui, "Small", os!("Alt+1", "Option+1"), true) {
+                    ui.menu_button(tr("窗口大小", "Window Size"), |ui| {
+                        if mi(ui, tr("小", "Small"), os!("Alt+1", "Option+1"), true) {
                             acts.push(Act::WinSize(700.0, 450.0));
                         }
-                        if mi(ui, "Medium", os!("Alt+2", "Option+2"), true) {
+                        if mi(ui, tr("中", "Medium"), os!("Alt+2", "Option+2"), true) {
                             acts.push(Act::WinSize(1000.0, 650.0));
                         }
-                        if mi(ui, "Large", os!("Alt+3", "Option+3"), true) {
+                        if mi(ui, tr("大", "Large"), os!("Alt+3", "Option+3"), true) {
                             acts.push(Act::WinSize(1400.0, 850.0));
                         }
                     });
-                    ui.menu_button("Text Size", |ui| {
-                        if mi(ui, "Larger", os!("Ctrl+Shift+=", "Cmd+Shift+="), true) { acts.push(Act::Font(10)); }
-                        if mi(ui, "Smaller", os!("Ctrl+Shift+-", "Cmd+Shift+-"), true) { acts.push(Act::Font(-10)); }
-                        if mi(ui, "Normal", os!("Ctrl+Shift+0", "Cmd+Shift+0"), true) { acts.push(Act::Font(0)); }
-                        ui.label(egui::RichText::new(format!("Now {}%", self.settings.font_pct)).weak());
+                    ui.menu_button(tr("字体大小", "Text Size"), |ui| {
+                        if mi(ui, tr("增大", "Larger"), os!("Ctrl+Shift+=", "Cmd+Shift+="), true) { acts.push(Act::Font(10)); }
+                        if mi(ui, tr("减小", "Smaller"), os!("Ctrl+Shift+-", "Cmd+Shift+-"), true) { acts.push(Act::Font(-10)); }
+                        if mi(ui, tr("默认", "Normal"), os!("Ctrl+Shift+0", "Cmd+Shift+0"), true) { acts.push(Act::Font(0)); }
+                        ui.label(egui::RichText::new(format!("{} {}%", tr("当前", "Now"), self.settings.font_pct)).weak());
                     });
-                    ui.menu_button("Zoom", |ui| {
-                        if mi(ui, "Zoom In", os!("Ctrl++", "Cmd++"), true) {
+                    ui.menu_button(tr("缩放", "Zoom"), |ui| {
+                        if mi(ui, tr("放大", "Zoom In"), os!("Ctrl++", "Cmd++"), true) {
                             acts.push(Act::Zoom(0.1));
                         }
-                        if mi(ui, "Zoom Out", os!("Ctrl+-", "Cmd+-"), true) {
+                        if mi(ui, tr("缩小", "Zoom Out"), os!("Ctrl+-", "Cmd+-"), true) {
                             acts.push(Act::Zoom(-0.1));
                         }
-                        if mi(ui, "Reset", os!("Ctrl+0", "Cmd+0"), true) {
+                        if mi(ui, tr("重置", "Reset"), os!("Ctrl+0", "Cmd+0"), true) {
                             acts.push(Act::Zoom(0.0));
                         }
                     });
                     ui.separator();
-                    ui.menu_button("Sort By", |ui| {
-                        for (i, n) in COLS.iter().enumerate() {
+                    ui.menu_button(tr("排序方式", "Sort By"), |ui| {
+                        for i in 0..5 {
                             let mut on = self.sort.0 as usize == i;
-                            if mc(ui, &mut on, n, "") {
+                            if mc(ui, &mut on, col_name(i), "") {
                                 acts.push(Act::Sort(i as u8));
                             }
                         }
                         ui.separator();
                         let mut a = self.sort.1;
-                        if mc(ui, &mut a, "Ascending", "") {
+                        if mc(ui, &mut a, tr("升序", "Ascending"), "") {
                             acts.push(Act::SortDir(true));
                         }
                         let mut d = !self.sort.1;
-                        if mc(ui, &mut d, "Descending", "") {
+                        if mc(ui, &mut d, tr("降序", "Descending"), "") {
                             acts.push(Act::SortDir(false));
                         }
                     });
-                    ui.menu_button("Columns", |ui| {
-                        for (i, n) in COLS.iter().enumerate() {
-                            if i > 0 && mc(ui, &mut self.settings.col_vis[i], n, "") {
+                    ui.menu_button(tr("显示列", "Columns"), |ui| {
+                        for i in 1..5 {
+                            if mc(ui, &mut self.settings.col_vis[i], col_name(i), "") {
                                 acts.push(Act::Toggled);
                             }
                         }
                     });
                     ui.separator();
-                    if mi(ui, "Refresh", "F5", true) {
+                    if mi(ui, tr("刷新", "Refresh"), "F5", true) {
                         acts.push(Act::Refresh);
                     }
-                    if mi(ui, "Full Screen", "F11", true) {
+                    if mi(ui, tr("全屏", "Full Screen"), "F11", true) {
                         acts.push(Act::FullScreen);
                     }
                     let mut top = self.settings.always_on_top;
-                    if mc(ui, &mut top, "Always on Top", os!("Ctrl+Shift+A", "Cmd+Shift+A")) {
+                    if mc(ui, &mut top, tr("窗口置顶", "Always on Top"), os!("Ctrl+Shift+A", "Cmd+Shift+A")) {
                         self.settings.always_on_top = top;
                         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
                         acts.push(Act::Toggled);
                     }
                 });
-                ui.menu_button("Search", |ui| {
+                ui.menu_button(tr("搜索", "Search"), |ui| {
                     ui.set_min_width(260.0);
-                    if mc(ui, &mut self.settings.case, "Match Case", os!("Ctrl+I", "Cmd+I")) {
+                    if mc(ui, &mut self.settings.case, tr("区分大小写", "Match Case"), os!("Ctrl+I", "Cmd+I")) {
                         acts.push(Act::Toggled);
                     }
-                    if mc(ui, &mut self.settings.word, "Match Whole Word", os!("Ctrl+B", "Cmd+B")) {
+                    if mc(ui, &mut self.settings.word, tr("全词匹配", "Match Whole Word"), os!("Ctrl+B", "Cmd+B")) {
                         acts.push(Act::Toggled);
                     }
-                    if mc(ui, &mut self.settings.path, "Match Path", os!("Ctrl+U", "Cmd+U")) {
+                    if mc(ui, &mut self.settings.path, tr("匹配路径", "Match Path"), os!("Ctrl+U", "Cmd+U")) {
                         acts.push(Act::Toggled);
                     }
-                    mi(ui, "\u{2003}  Match Diacritics", os!("Ctrl+M", "Cmd+M"), false);
-                    if mc(ui, &mut self.settings.regex, "Enable Regex", os!("Ctrl+R", "Cmd+R")) {
+                    mi(ui, tr("\u{2003}  匹配音调符号", "\u{2003}  Match Diacritics"), os!("Ctrl+M", "Cmd+M"), false);
+                    if mc(ui, &mut self.settings.regex, tr("启用正则表达式", "Enable Regex"), os!("Ctrl+R", "Cmd+R")) {
                         acts.push(Act::Toggled);
                     }
                     ui.separator();
-                    for (i, (n, _)) in FILTERS.iter().enumerate() {
+                    for i in 0..FILTERS.len() {
                         let mut on = self.filter == i;
-                        if mc(ui, &mut on, n, "") {
+                        if mc(ui, &mut on, filter_name(i), "") {
                             acts.push(Act::Filter(i));
                         }
                     }
                     ui.separator();
-                    if mi(ui, "Recent Files (last 7 days)", "", true) {
+                    if mi(ui, tr("最近文件（7 天内）", "Recent Files (last 7 days)"), "", true) {
                         acts.push(Act::Recent);
                     }
                 });
-                ui.menu_button("Bookmarks", |ui| {
+                ui.menu_button(tr("书签", "Bookmarks"), |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "Add to Bookmarks...", "", true) {
+                    if mi(ui, tr("添加到书签...", "Add to Bookmarks..."), "", true) {
                         acts.push(Act::AddBookmark);
                     }
-                    if mi(ui, "Organize Bookmarks...", os!("Ctrl+M", "Cmd+M"), true) {
+                    if mi(ui, tr("管理书签...", "Organize Bookmarks..."), os!("Ctrl+M", "Cmd+M"), true) {
                         acts.push(Act::Organize);
                     }
                     ui.separator();
@@ -1301,58 +1313,58 @@ impl eframe::App for App {
                         }
                     }
                 });
-                ui.menu_button("Tools", |ui| {
+                ui.menu_button(tr("工具", "Tools"), |ui| {
                     ui.set_min_width(240.0);
-                    if mi(ui, "Options...", os!("Ctrl+P", "Cmd+P"), true) {
+                    if mi(ui, tr("选项...", "Options..."), os!("Ctrl+P", "Cmd+P"), true) {
                         acts.push(Act::Options(Tab::General));
                     }
                     ui.separator();
-                    if mi(ui, "Cloud Accounts...", "", true) {
+                    if mi(ui, tr("云盘账号...", "Cloud Accounts..."), "", true) {
                         acts.push(Act::Options(Tab::Cloud));
                     }
-                    if mi(ui, "Sync Cloud Drives Now", "", true) {
+                    if mi(ui, tr("立即同步云盘", "Sync Cloud Drives Now"), "", true) {
                         acts.push(Act::SyncCloud);
                     }
                     ui.separator();
-                    if AI && mi(ui, "AI Search Settings...", "", true) {
+                    if AI && mi(ui, tr("AI 搜索设置...", "AI Search Settings..."), "", true) {
                         acts.push(Act::Options(Tab::Ai));
                     }
-                    if mi(ui, "Compare Two Folders...", "", true) {
+                    if mi(ui, tr("对比两个文件夹...", "Compare Two Folders..."), "", true) {
                         acts.push(Act::Compare);
                     }
-                    if mi(ui, "Find Duplicate Files", "", true) {
+                    if mi(ui, tr("查找重复文件", "Find Duplicate Files"), "", true) {
                         acts.push(Act::Dupes);
                     }
-                    if mi(ui, "Re-scan Drives Now", os!("Ctrl+F5", "Cmd+F5"), true) {
+                    if mi(ui, tr("立即重新扫描磁盘", "Re-scan Drives Now"), os!("Ctrl+F5", "Cmd+F5"), true) {
                         acts.push(Act::Rescan);
                     }
-                    if mi(ui, "Rebuild Index...", "", true) {
+                    if mi(ui, tr("重建索引...", "Rebuild Index..."), "", true) {
                         self.confirm = Some(Confirm::Rebuild);
                     }
                 });
-                ui.menu_button("Help", |ui| {
+                ui.menu_button(tr("帮助", "Help"), |ui| {
                     ui.set_min_width(220.0);
-                    if mi(ui, "Search Syntax", "", true) {
+                    if mi(ui, tr("搜索语法", "Search Syntax"), "", true) {
                         acts.push(Act::Help(Help::Syntax));
                     }
-                    if mi(ui, "Regex Syntax", "", true) {
+                    if mi(ui, tr("正则表达式语法", "Regex Syntax"), "", true) {
                         acts.push(Act::Help(Help::Regex));
                     }
-                    if mi(ui, "Cloud Setup Guide", "", true) {
+                    if mi(ui, tr("云盘设置指南", "Cloud Setup Guide"), "", true) {
                         acts.push(Act::Options(Tab::Cloud));
                     }
                     ui.separator();
-                    if mi(ui, "Keyboard Shortcuts", "F1", true) {
+                    if mi(ui, tr("快捷键", "Keyboard Shortcuts"), "F1", true) {
                         acts.push(Act::Shortcuts);
                     }
-                    if mi(ui, "Welcome Tour", "", true) {
+                    if mi(ui, tr("欢迎导览", "Welcome Tour"), "", true) {
                         self.welcome = true;
                     }
                     ui.separator();
-                    if mi(ui, "Check for Updates...", "", true) {
+                    if mi(ui, tr("检查更新...", "Check for Updates..."), "", true) {
                         acts.push(Act::CheckUpdate);
                     }
-                    if mi(ui, "About Search Everything", "", true) {
+                    if mi(ui, tr("关于 Search Everything", "About Search Everything"), "", true) {
                         acts.push(Act::Help(Help::About));
                     }
                 });
@@ -1365,7 +1377,8 @@ impl eframe::App for App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let n = self.tabs.len();
                 {
-                    let g = ui.painter().layout_no_wrap("Dashboard".into(), f(13.0), txt());
+                    let d_lbl = tr("概览", "Dashboard");
+                    let g = ui.painter().layout_no_wrap(d_lbl.into(), f(13.0), txt());
                     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 42.0, 28.0), egui::Sense::click());
                     let on = self.dash.on;
                     ui.painter().rect_filled(r, egui::CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, if on { selbg() } else if resp.hovered() { hovbg() } else { chipbg() });
@@ -1373,12 +1386,12 @@ impl eframe::App for App {
                         let x = r.left() + 12.0 + j as f32 * 5.0;
                         ui.painter().rect_filled(egui::Rect::from_min_max(pos2(x, r.center().y + 5.5 - h), pos2(x + 3.5, r.center().y + 5.5)), 1.0, kind_color(k));
                     }
-                    ui.painter().text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, "Dashboard", f(13.0), if on { acc() } else { txt() });
-                    if resp.on_hover_text("Your files by type, size and activity").clicked() { acts.push(Act::Dashboard); }
+                    ui.painter().text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, d_lbl, f(13.0), if on { acc() } else { txt() });
+                    if resp.on_hover_text(tr("按类型、大小和活跃度查看文件概览", "Your files by type, size and activity")).clicked() { acts.push(Act::Dashboard); }
                 }
                 for i in 0..n {
                     let title = if i == self.cur_tab { self.query.clone() } else { self.tabs[i].0.clone() };
-                    let mut label: String = if title.trim().is_empty() { "New search".to_string() } else { title.chars().take(22).collect() };
+                    let mut label: String = if title.trim().is_empty() { tr("新搜索", "New search").to_string() } else { title.chars().take(22).collect() };
                     if title.chars().count() > 22 { label.push('\u{2026}'); }
                     let g = ui.painter().layout_no_wrap(label.clone(), f(13.0), txt());
                     let w = g.size().x + if n > 1 { 40.0 } else { 24.0 };
@@ -1403,7 +1416,7 @@ impl eframe::App for App {
                 let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::click());
                 if resp.hovered() { ui.painter().rect_filled(r, 8.0, hovbg()); }
                 ui.painter().text(r.center(), Align2::CENTER_CENTER, "+", f(18.0), mut_());
-                if resp.on_hover_text(os!("New tab (Ctrl+T)", "New tab (Cmd+T)")).clicked() {
+                if resp.on_hover_text(tr(os!("新建标签页 (Ctrl+T)", "新建标签页 (Cmd+T)"), os!("New tab (Ctrl+T)", "New tab (Cmd+T)"))).clicked() {
                     acts.push(Act::NewTab);
                 }
             });
@@ -1433,7 +1446,7 @@ impl eframe::App for App {
                             egui::TextEdit::singleline(&mut self.query)
                                 .id(id)
                                 .frame(egui::Frame::NONE)
-                                .hint_text(egui::RichText::new(if self.ai.on { "Describe what is in the file" } else { os!("Search files on this PC and in your cloud drives", "Search files on this Mac and in your cloud drives") }).color(mut_()))
+                                .hint_text(egui::RichText::new(if self.ai.on { tr("描述文件内容", "Describe what is in the file") } else { tr(os!("搜索本机和云盘中的文件", "搜索此 Mac 和云盘中的文件"), os!("Search files on this PC and in your cloud drives", "Search files on this Mac and in your cloud drives")) }).color(mut_()))
                                 .font(f(15.0))
                                 .vertical_align(egui::Align::Center),
                         );
@@ -1455,7 +1468,7 @@ impl eframe::App for App {
                                 ui.painter().rect_filled(cr, 13.0, hovbg());
                             }
                             ui.painter().text(cr.center(), Align2::CENTER_CENTER, "\u{2715}", f(12.0), mut_());
-                            if cresp.on_hover_text("Clear (Esc)").clicked() {
+                            if cresp.on_hover_text(tr("清空 (Esc)", "Clear (Esc)")).clicked() {
                                 self.query.clear();
                                 self.focus_search = true;
                             }
@@ -1476,13 +1489,13 @@ impl eframe::App for App {
                                 ui.painter().add(egui::Shape::convex_polygon(vec![m + vec2(dx, dy), m + s, m - s], ink, Stroke::NONE));
                             }
                             ui.painter().text(pos2(r.left() + 22.0, r.center().y), Align2::LEFT_CENTER, "AI", f(13.0), if on { ink } else { txt() });
-                            if resp.on_hover_text("AI search: find files by what is in them (Ctrl+J)").clicked() { acts.push(Act::AiToggle); }
+                            if resp.on_hover_text(tr("AI 搜索：按文件内容查找 (Ctrl+J)", "AI search: find files by what is in them (Ctrl+J)")).clicked() { acts.push(Act::AiToggle); }
                         }
                         ui.add_space(2.0);
-                        toggled |= tbtn(ui, "Aa", &mut self.settings.case, os!("Match case (Ctrl+I)", "Match case (Cmd+I)"));
-                        toggled |= tbtn(ui, "ab", &mut self.settings.word, os!("Match whole word (Ctrl+B)", "Match whole word (Cmd+B)"));
-                        toggled |= tbtn(ui, "\\", &mut self.settings.path, os!("Match path (Ctrl+U)", "Match path (Cmd+U)"));
-                        toggled |= tbtn(ui, ".*", &mut self.settings.regex, os!("Regular expressions (Ctrl+R)", "Regular expressions (Cmd+R)"));
+                        toggled |= tbtn(ui, "Aa", &mut self.settings.case, tr(os!("区分大小写 (Ctrl+I)", "区分大小写 (Cmd+I)"), os!("Match case (Ctrl+I)", "Match case (Cmd+I)")));
+                        toggled |= tbtn(ui, "ab", &mut self.settings.word, tr(os!("全词匹配 (Ctrl+B)", "全词匹配 (Cmd+B)"), os!("Match whole word (Ctrl+B)", "Match whole word (Cmd+B)")));
+                        toggled |= tbtn(ui, "\\", &mut self.settings.path, tr(os!("匹配路径 (Ctrl+U)", "匹配路径 (Cmd+U)"), os!("Match path (Ctrl+U)", "Match path (Cmd+U)")));
+                        toggled |= tbtn(ui, ".*", &mut self.settings.regex, tr(os!("正则表达式 (Ctrl+R)", "正则表达式 (Cmd+R)"), os!("Regular expressions (Ctrl+R)", "Regular expressions (Cmd+R)")));
                     });
                 });
             if toggled {
@@ -1495,14 +1508,14 @@ impl eframe::App for App {
             egui::Panel::top("filterbar").exact_size(46.0 * fscale().max(1.0)).frame(egui::Frame::new().fill(bg()).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 10 })).show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    for (i, (n, _)) in FILTERS.iter().enumerate() {
+                    for i in 0..FILTERS.len() {
                         if i == 8 {
                             ui.add_space(6.0);
                         }
                         let label = match i {
-                            0 => "All",
-                            9 => os!("This PC", "This Mac"),
-                            _ => n,
+                            0 => tr("全部", "All"),
+                            9 => tr(os!("本机", "此 Mac"), os!("This PC", "This Mac")),
+                            _ => filter_name(i),
                         };
                         if chip(ui, label, self.filter == i && !self.dash.on, filter_color(i)) {
                             acts.push(Act::Filter(i));
@@ -1517,17 +1530,17 @@ impl eframe::App for App {
             egui::Panel::top("banner").exact_size(42.0).frame(egui::Frame::new().fill(selbg()).inner_margin(egui::Margin::symmetric(14, 6))).show(root, |ui| {
                 ui.horizontal_centered(|ui| {
                     let msg = if !self.srcs[1].ix.entries.is_empty() {
-                        os!("Google Drive on this PC is already searchable. Connect your accounts to also find online-only and shared files.", "Google Drive on this Mac is already searchable. Connect your accounts to also find online-only and shared files.")
+                        tr(os!("本机上的 Google Drive 已可搜索。连接云盘账号后还可搜索仅在线和共享的文件。", "此 Mac 上的 Google Drive 已可搜索。连接云盘账号后还可搜索仅在线和共享的文件。"), os!("Google Drive on this PC is already searchable. Connect your accounts to also find online-only and shared files.", "Google Drive on this Mac is already searchable. Connect your accounts to also find online-only and shared files."))
                     } else {
-                        os!("Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this PC.", "Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this Mac.")
+                        tr(os!("连接 Google Drive、OneDrive 或 Dropbox，即可搜索未同步到本机的云端文件。", "连接 Google Drive、OneDrive 或 Dropbox，即可搜索未同步到此 Mac 的云端文件。"), os!("Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this PC.", "Connect Google Drive, OneDrive or Dropbox to search files that are not synced to this Mac."))
                     };
                     ui.label(egui::RichText::new(msg).color(acc()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Dismiss").frame(false)).clicked() {
+                        if ui.add(egui::Button::new(tr("忽略", "Dismiss")).frame(false)).clicked() {
                             self.settings.banner_dismissed = true;
                             self.settings.save();
                         }
-                        if ui.add(egui::Button::new("Connect cloud drives").fill(bg())).clicked() {
+                        if ui.add(egui::Button::new(tr("连接云盘", "Connect cloud drives")).fill(bg())).clicked() {
                             acts.push(Act::Options(Tab::Cloud));
                         }
                     });
@@ -1540,9 +1553,31 @@ impl eframe::App for App {
                 let r = ui.max_rect();
                 let cy = r.center().y;
                 let n = self.rows().len();
-                let count = if self.special.is_some() { format!("{} duplicate files", thousands(n)) } else { format!("{} object{}", thousands(n), if n == 1 { "" } else { "s" }) };
-                let count = if n == 0 && self.srcs.iter().any(|s| s.loading) { "Loading index...".to_string() } else if let Some(j) = &self.cjob { format!("Searching file contents {} / {}  -  {} found", thousands(j.done.load(Ordering::Relaxed).min(j.total)), thousands(j.total), thousands(n)) } else if self.fuzzy { format!("{count}  (similar names)") } else { count };
-                let count = if self.ai.on && !self.dash.on { format!("{} found by AI", thousands(self.ai.hits.len())) } else { count };
+                let count = if self.special.is_some() {
+                    format!("{} {}", thousands(n), tr("个重复文件", "duplicate files"))
+                } else if is_zh() {
+                    format!("{} 个对象", thousands(n))
+                } else {
+                    format!("{} object{}", thousands(n), if n == 1 { "" } else { "s" })
+                };
+                let count = if n == 0 && self.srcs.iter().any(|s| s.loading) {
+                    tr("正在加载索引...", "Loading index...").to_string()
+                } else if let Some(j) = &self.cjob {
+                    if is_zh() {
+                        format!("正在搜索文件内容 {} / {}  -  已找到 {} 个", thousands(j.done.load(Ordering::Relaxed).min(j.total)), thousands(j.total), thousands(n))
+                    } else {
+                        format!("Searching file contents {} / {}  -  {} found", thousands(j.done.load(Ordering::Relaxed).min(j.total)), thousands(j.total), thousands(n))
+                    }
+                } else if self.fuzzy {
+                    format!("{count}  {}", tr("（相似文件名）", "(similar names)"))
+                } else {
+                    count
+                };
+                let count = if self.ai.on && !self.dash.on {
+                    if is_zh() { format!("AI 找到 {} 个结果", thousands(self.ai.hits.len())) } else { format!("{} found by AI", thousands(self.ai.hits.len())) }
+                } else {
+                    count
+                };
                 ui.painter().text(pos2(r.left(), cy), Align2::LEFT_CENTER, count, f(13.0), txt());
                 if self.ai.on && !self.dash.on && self.ai.st.state != "done" { ui.painter().text(pos2(r.left() + 220.0, cy), Align2::LEFT_CENTER, self.ai_status_text(), f(13.0), mut_()); }
                 let sel = self.selected();
@@ -1558,7 +1593,9 @@ impl eframe::App for App {
                         }
                     }
                     if sel.len() == 1 {
-                        format!("1 object selected  {}", if tot > 0 { human(tot) } else { String::new() })
+                        format!("{}  {}", tr("已选中 1 个对象", "1 object selected"), if tot > 0 { human(tot) } else { String::new() })
+                    } else if is_zh() {
+                        format!("已选中 {} 个对象  {}", thousands(sel.len()), human(tot))
                     } else {
                         format!("{} objects selected  {}", thousands(sel.len()), human(tot))
                     }
@@ -1570,15 +1607,21 @@ impl eframe::App for App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let busy = self.scan.scanning;
-                    let txt_btn = if busy { "\u{27F3}  Scanning" } else { "\u{27F3}  Re-scan" };
+                    let txt_btn = if busy { tr("\u{27F3}  正在扫描", "\u{27F3}  Scanning") } else { tr("\u{27F3}  重新扫描", "\u{27F3}  Re-scan") };
                     let b = egui::Button::new(egui::RichText::new(txt_btn).size(13.0).strong().color(on_acc())).fill(if busy { mut_() } else { acc() }).corner_radius(14);
-                    if ui.add_sized([112.0, 24.0], b).on_hover_text(os!("Re-scan Google Drive and other non-NTFS drives now (Ctrl+F5)", "Re-scan external drives and cloud folders now (Cmd+F5)")).clicked() && !busy {
+                    if ui.add_sized([112.0, 24.0], b).on_hover_text(tr(os!("立即重新扫描 Google Drive 及其他非 NTFS 磁盘 (Ctrl+F5)", "立即重新扫描外接磁盘和云盘文件夹 (Cmd+F5)"), os!("Re-scan Google Drive and other non-NTFS drives now (Ctrl+F5)", "Re-scan external drives and cloud folders now (Cmd+F5)"))).clicked() && !busy {
                         acts.push(Act::Rescan);
                     }
                     if busy {
                         let el = if self.scan.started > 0 { (now_secs() - self.scan.started).max(0) } else { 0 };
                         let exp = self.scan.last_secs;
-                        let (frac, eta) = if exp > 0 && el > 0 { (((el as f32) / (exp as f32)).min(0.97), format!("about {} left", dur(((exp - el).max(1)) as i64))) } else { (-1.0, format!("{} elapsed", dur(el))) };
+                        let (frac, eta) = if exp > 0 && el > 0 {
+                            let rem = dur(((exp - el).max(1)) as i64);
+                            (((el as f32) / (exp as f32)).min(0.97), if is_zh() { format!("剩余约 {rem}") } else { format!("about {rem} left") })
+                        } else {
+                            let el_s = dur(el);
+                            (-1.0, if is_zh() { format!("已用时 {el_s}") } else { format!("{el_s} elapsed") })
+                        };
                         ui.label(egui::RichText::new(format!("{}  \u{2022}  {}", self.scan.label, eta)).size(12.0).color(mut_()));
                         let (r, _) = ui.allocate_exact_size(vec2(130.0, 8.0), egui::Sense::hover());
                         ui.painter().rect_filled(r, 4.0, lin());
@@ -1590,16 +1633,16 @@ impl eframe::App for App {
                             let seg = egui::Rect::from_min_max(pos2(x.max(r.left()), r.top()), pos2((x + 40.0).min(r.right()), r.bottom()));
                             if seg.width() > 0.0 { ui.painter().rect_filled(seg, 4.0, acc()); }
                         }
-                        ui.label(egui::RichText::new(if frac >= 0.0 { format!("{:.0}%", frac * 100.0) } else { "Scanning".into() }).size(12.0).color(txt()));
+                        ui.label(egui::RichText::new(if frac >= 0.0 { format!("{:.0}%", frac * 100.0) } else { tr("正在扫描", "Scanning").into() }).size(12.0).color(txt()));
                         ctx.request_repaint_after(std::time::Duration::from_millis(250));
                     } else {
                         if self.scan.label.starts_with("Paused") {
                             ui.label(egui::RichText::new(format!("\u{25CF} {}", self.scan.label)).size(12.0).color(Color32::from_rgb(217, 119, 6)));
                         } else {
-                            ui.label(egui::RichText::new("\u{25CF} Ready").size(12.0).color(Color32::from_rgb(22, 163, 74)));
+                            ui.label(egui::RichText::new(tr("\u{25CF} 就绪", "\u{25CF} Ready")).size(12.0).color(Color32::from_rgb(22, 163, 74)));
                         }
                         if self.scan.last > 0 {
-                            ui.label(egui::RichText::new(format!("Last scan {}  |  {:.0} ms", fmt_local(self.scan.last, self.tz), self.took_ms)).size(12.0).color(mut_()));
+                            ui.label(egui::RichText::new(format!("{} {}  |  {:.0} ms", tr("上次扫描", "Last scan"), fmt_local(self.scan.last, self.tz), self.took_ms)).size(12.0).color(mut_()));
                         }
                     }
                 });
@@ -1625,9 +1668,9 @@ impl eframe::App for App {
         if self.settings.details {
             egui::Panel::right("details").exact_size(280.0).frame(egui::Frame::new().fill(pane()).stroke(Stroke::new(1.0, lin())).inner_margin(egui::Margin::same(16))).show(root, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Details").strong());
+                    ui.label(egui::RichText::new(tr("详情", "Details")).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Hide  \u{203a}").frame(false)).on_hover_text(os!("Hide the details pane (Alt+P)", "Hide the details pane (Option+P)")).clicked() { acts.push(Act::Details); }
+                        if ui.add(egui::Button::new(tr("隐藏  \u{203a}", "Hide  \u{203a}")).frame(false)).on_hover_text(tr(os!("隐藏详情面板 (Alt+P)", "隐藏详情面板 (Option+P)"), os!("Hide the details pane (Alt+P)", "Hide the details pane (Option+P)"))).clicked() { acts.push(Act::Details); }
                     });
                 });
                 ui.add_space(4.0);
@@ -1635,8 +1678,8 @@ impl eframe::App for App {
                 None => {
                     ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(egui::RichText::new("No item selected").size(15.0).color(mut_()));
-                        ui.label(egui::RichText::new("Select a file to see its details, open it, or copy its path.").color(mut_()).size(12.5));
+                        ui.label(egui::RichText::new(tr("未选中任何项目", "No item selected")).size(15.0).color(mut_()));
+                        ui.label(egui::RichText::new(tr("选择一个文件以查看详情、打开或复制路径。", "Select a file to see its details, open it, or copy its path.")).color(mut_()).size(12.5));
                     });
                 }
                 Some((h, (name, parent, size, mt, is_dir, src))) => {
@@ -1648,7 +1691,7 @@ impl eframe::App for App {
                         ui.add(egui::Label::new(egui::RichText::new(name).size(16.0).strong()).wrap());
                     });
                     let ext = name.rsplit_once('.').map(|x| x.1.to_uppercase()).unwrap_or_default();
-                    let kind = if *is_dir { "Folder".to_string() } else if ext.is_empty() { "File".to_string() } else { format!("{ext} file") };
+                    let kind = if *is_dir { tr("文件夹", "Folder").to_string() } else if ext.is_empty() { tr("文件", "File").to_string() } else if is_zh() { format!("{ext} 文件") } else { format!("{ext} file") };
                     ui.horizontal(|ui| {
                         let k = self.kmap.of(name.as_bytes());
                         egui::Frame::new().fill(if *is_dir { chipbg() } else { kind_tint(k) }).corner_radius(7).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
@@ -1661,27 +1704,27 @@ impl eframe::App for App {
                                 ui.label(egui::RichText::new(&kind).size(12.5));
                             });
                         });
-                        if nsel > 1 { ui.label(egui::RichText::new(format!("{nsel} items selected")).color(mut_())); }
+                        if nsel > 1 { ui.label(egui::RichText::new(if is_zh() { format!("已选中 {nsel} 项") } else { format!("{nsel} items selected") }).color(mut_())); }
                     });
                     ui.add_space(8.0);
                     let bw = ui.available_width();
-                    if ui.add_sized([bw, 32.0], egui::Button::new(egui::RichText::new("Open").color(on_acc())).fill(acc())).clicked() {
+                    if ui.add_sized([bw, 32.0], egui::Button::new(egui::RichText::new(tr("打开", "Open")).color(on_acc())).fill(acc())).clicked() {
                         acts.push(Act::Open(false));
                     }
                     let hw = (bw - 8.0) / 2.0;
                     ui.horizontal(|ui| {
-                        if ui.add_sized([hw, 28.0], egui::Button::new("Show in folder")).clicked() {
+                        if ui.add_sized([hw, 28.0], egui::Button::new(tr("打开所在文件夹", "Show in folder"))).clicked() {
                             acts.push(Act::Open(true));
                         }
-                        if ui.add_sized([hw, 28.0], egui::Button::new("Copy path")).clicked() {
+                        if ui.add_sized([hw, 28.0], egui::Button::new(tr("复制路径", "Copy path"))).clicked() {
                             acts.push(Act::CopyFull);
                         }
                     });
                     ui.horizontal(|ui| {
-                        if ui.add_sized([hw, 28.0], egui::Button::new("Properties")).clicked() {
+                        if ui.add_sized([hw, 28.0], egui::Button::new(tr("属性", "Properties"))).clicked() {
                             acts.push(Act::Props);
                         }
-                        if self.srcs[h.0 as usize].ix.links.contains_key(&h.1) && ui.add_sized([hw, 28.0], egui::Button::new("Open in browser")).clicked() {
+                        if self.srcs[h.0 as usize].ix.links.contains_key(&h.1) && ui.add_sized([hw, 28.0], egui::Button::new(tr("在浏览器中打开", "Open in browser"))).clicked() {
                             acts.push(Act::OpenWeb);
                         }
                     });
@@ -1694,18 +1737,18 @@ impl eframe::App for App {
                             ui.add_space(4.0);
                         };
                         if !*is_dir {
-                            kv(ui, "Size", if *size >= 1024 { format!("{}  ({} bytes)", human(*size), thousands(*size as usize)) } else { human(*size) });
+                            kv(ui, tr("大小", "Size"), if *size >= 1024 { format!("{}  ({} {})", human(*size), thousands(*size as usize), tr("字节", "bytes")) } else { human(*size) });
                         }
-                        kv(ui, "Date modified", fmt_local(*mt, self.tz));
-                        kv(ui, "Location", parent.clone());
-                        kv(ui, "Source", [os!("This PC", "This Mac"), "Google Drive", "OneDrive", "Dropbox"].get(*src as usize).copied().unwrap_or("").to_string());
+                        kv(ui, tr("修改日期", "Date modified"), fmt_local(*mt, self.tz));
+                        kv(ui, tr("位置", "Location"), parent.clone());
+                        kv(ui, tr("来源", "Source"), [tr(os!("本机", "此 Mac"), os!("This PC", "This Mac")), "Google Drive", "OneDrive", "Dropbox"].get(*src as usize).copied().unwrap_or("").to_string());
                     });
                 }
                 }
             });
         } else {
             egui::Panel::right("details_handle").exact_size(26.0).frame(egui::Frame::new().fill(pane()).stroke(Stroke::new(1.0, lin())).inner_margin(egui::Margin::symmetric(2, 6))).show(root, |ui| {
-                if ui.add(egui::Button::new("\u{2039}").frame(false)).on_hover_text(os!("Show the details pane (Alt+P)", "Show the details pane (Option+P)")).clicked() { acts.push(Act::Details); }
+                if ui.add(egui::Button::new("\u{2039}").frame(false)).on_hover_text(tr(os!("显示详情面板 (Alt+P)", "显示详情面板 (Option+P)"), os!("Show the details pane (Alt+P)", "Show the details pane (Option+P)"))).clicked() { acts.push(Act::Details); }
             });
         }
 
@@ -1748,9 +1791,9 @@ impl eframe::App for App {
                 };
                 let p = ui.painter().with_clip_rect(r);
                 if c == 2 {
-                    p.text(pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, format!("{}{}", COLS[c], arrow), f(14.0), txt());
+                    p.text(pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER, format!("{}{}", col_name(c), arrow), f(14.0), txt());
                 } else {
-                    p.text(pos2(r.left() + 6.0, r.center().y), Align2::LEFT_CENTER, format!("{}{}", COLS[c], arrow), f(14.0), txt());
+                    p.text(pos2(r.left() + 6.0, r.center().y), Align2::LEFT_CENTER, format!("{}{}", col_name(c), arrow), f(14.0), txt());
                 }
                 if resp.clicked() {
                     if self.sort.0 as usize == c {
@@ -1761,8 +1804,8 @@ impl eframe::App for App {
                     }
                 }
                 resp.context_menu(|ui| {
-                    for (i, n) in COLS.iter().enumerate() {
-                        if i > 0 && mc(ui, &mut self.settings.col_vis[i], n, "") {
+                    for i in 1..5 {
+                        if mc(ui, &mut self.settings.col_vis[i], col_name(i), "") {
                             acts.push(Act::Toggled);
                         }
                     }
@@ -1785,13 +1828,13 @@ impl eframe::App for App {
                 let r = ui.available_rect_before_wrap();
                 let no_index = self.srcs.iter().all(|s| s.ix.entries.is_empty());
                 let (t1, t2) = if no_index {
-                    ("Building your index".to_string(), "The first scan of your drives takes a minute. Results appear as soon as it is ready.".to_string())
+                    (tr("正在建立索引", "Building your index").to_string(), tr("首次扫描磁盘大约需要一分钟，完成后将立即显示结果。", "The first scan of your drives takes a minute. Results appear as soon as it is ready.").to_string())
                 } else if self.cjob.is_some() {
-                    ("Searching inside files".to_string(), os!("Matching files appear here as they are found. Only files stored on this PC are searched, never cloud placeholders.", "Matching files appear here as they are found. Only files stored on this Mac are searched, never cloud placeholders.").to_string())
+                    (tr("正在搜索文件内容", "Searching inside files").to_string(), tr(os!("匹配的文件将陆续显示。仅搜索本机文件，不会下载云端占位文件。", "匹配的文件将陆续显示。仅搜索此 Mac 上的文件，不会下载云端占位文件。"), os!("Matching files appear here as they are found. Only files stored on this PC are searched, never cloud placeholders.", "Matching files appear here as they are found. Only files stored on this Mac are searched, never cloud placeholders.")).to_string())
                 } else if self.query.is_empty() {
-                    ("Nothing to show".to_string(), "Pick a different filter above.".to_string())
+                    (tr("暂无内容", "Nothing to show").to_string(), tr("请尝试上方其他筛选条件。", "Pick a different filter above.").to_string())
                 } else {
-                    ("No results".to_string(), format!("Nothing matches \"{}\". Check the spelling, or press F1 for search syntax.", self.query))
+                    (tr("无结果", "No results").to_string(), if is_zh() { format!("未找到与 \"{}\" 匹配的项目。请检查拼写，或按 F1 查看搜索语法。", self.query) } else { format!("Nothing matches \"{}\". Check the spelling, or press F1 for search syntax.", self.query) })
                 };
                 ui.painter().text(pos2(r.center().x, r.top() + 90.0), Align2::CENTER_CENTER, t1, f(20.0), txt());
                 ui.painter().text(pos2(r.center().x, r.top() + 120.0), Align2::CENTER_CENTER, t2, f(13.5), mut_());
@@ -1864,7 +1907,7 @@ impl eframe::App for App {
                                 p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, fmt_local(mt, self.tz), f(14.0), txt());
                             }
                             _ => {
-                                p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, [os!("This PC", "This Mac"), "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""), f(14.0), txt());
+                                p.text(pos2(cx + 6.0, y), Align2::LEFT_CENTER, [tr(os!("本机", "此 Mac"), os!("This PC", "This Mac")), "Google Drive", "OneDrive", "Dropbox"].get(src as usize).copied().unwrap_or(""), f(14.0), txt());
                             }
                         }
                     }
@@ -1893,30 +1936,30 @@ impl eframe::App for App {
                     }
                     resp.context_menu(|ui| {
                         ui.set_min_width(220.0);
-                        if mi(ui, "Open", "", true) {
+                        if mi(ui, tr("打开", "Open"), "", true) {
                             acts.push(Act::Open(false));
                         }
-                        if mi(ui, "Open Path", "", true) {
+                        if mi(ui, tr("打开路径", "Open Path"), "", true) {
                             acts.push(Act::Open(true));
                         }
                         ui.separator();
-                        if mi(ui, "Copy Full Path and Name", "", true) {
+                        if mi(ui, tr("复制完整路径和名称", "Copy Full Path and Name"), "", true) {
                             acts.push(Act::CopyFull);
                         }
-                        if mi(ui, "Copy Path", "", true) {
+                        if mi(ui, tr("复制路径", "Copy Path"), "", true) {
                             acts.push(Act::CopyPath);
                         }
-                        if mi(ui, "Copy Name", "", true) {
+                        if mi(ui, tr("复制名称", "Copy Name"), "", true) {
                             acts.push(Act::CopyName);
                         }
-                        if src != 0 && mi(ui, "Open in Browser", "", true) {
+                        if src != 0 && mi(ui, tr("在浏览器中打开", "Open in Browser"), "", true) {
                             acts.push(Act::OpenWeb);
                         }
-                        if src != 0 && mi(ui, "Copy Web Link", "", true) {
+                        if src != 0 && mi(ui, tr("复制网页链接", "Copy Web Link"), "", true) {
                             acts.push(Act::CopyLink);
                         }
                         ui.separator();
-                        if mi(ui, "Properties", os!("Alt+Enter", "Option+Enter"), true) {
+                        if mi(ui, tr("属性", "Properties"), os!("Alt+Enter", "Option+Enter"), true) {
                             acts.push(Act::Props);
                         }
                     });
@@ -1942,12 +1985,12 @@ impl App {
         if let Some(tab) = self.options {
             let mut open = true;
             let mut tab = tab;
-            let closed = modal_window(ctx, "Options", 800.0, |ui| {
+            let closed = modal_window(ctx, tr("选项", "Options"), 800.0, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(140.0);
-                        for (t, n) in [(Tab::General, "General"), (Tab::Search, "Search"), (Tab::View, "View"), (Tab::Indexes, "Indexes"), (Tab::Cloud, "Cloud drives"), (Tab::Ai, "AI search")] {
-                            if n == "AI search" && !AI { continue; }
+                        for (t, n) in [(Tab::General, tr("常规", "General")), (Tab::Search, tr("搜索", "Search")), (Tab::View, tr("视图", "View")), (Tab::Indexes, tr("索引", "Indexes")), (Tab::Cloud, tr("云盘", "Cloud drives")), (Tab::Ai, tr("AI 搜索", "AI search"))] {
+                            if t == Tab::Ai && !AI { continue; }
                             if ui.add_sized([136.0, 30.0], egui::Button::selectable(tab == t, n)).clicked() {
                                 tab = t;
                             }
@@ -1975,101 +2018,118 @@ impl App {
         let mut changed = false;
         match tab {
             Tab::General => {
-                ui.label(egui::RichText::new("General").strong());
-                changed |= ui.checkbox(&mut self.settings.show_tray, os!("Show tray icon", "Show menu bar icon")).changed();
-                changed |= ui.checkbox(&mut self.settings.close_to_tray, os!("Keep running in the tray when the window is closed", "Keep running in the menu bar when the window is closed")).changed();
-                changed |= ui.checkbox(&mut self.settings.minimize_to_tray, os!("Minimize to the tray", "Minimize to the menu bar")).changed();
+                ui.label(egui::RichText::new(tr("常规", "General")).strong());
+                ui.horizontal(|ui| {
+                    ui.label(tr("界面语言：", "Language:"));
+                    if ui.selectable_label(self.settings.lang == Lang::Zh, "简体中文").clicked() {
+                        acts.push(Act::Lang(Lang::Zh));
+                    }
+                    if ui.selectable_label(self.settings.lang == Lang::En, "English").clicked() {
+                        acts.push(Act::Lang(Lang::En));
+                    }
+                });
+                ui.add_space(4.0);
+                changed |= ui.checkbox(&mut self.settings.show_tray, tr(os!("显示托盘图标", "显示菜单栏图标"), os!("Show tray icon", "Show menu bar icon"))).changed();
+                changed |= ui.checkbox(&mut self.settings.close_to_tray, tr(os!("关闭窗口时保持在托盘运行", "关闭窗口时保持在菜单栏运行"), os!("Keep running in the tray when the window is closed", "Keep running in the menu bar when the window is closed"))).changed();
+                changed |= ui.checkbox(&mut self.settings.minimize_to_tray, tr(os!("最小化到托盘", "最小化到菜单栏"), os!("Minimize to the tray", "Minimize to the menu bar"))).changed();
                 let mut hk = self.settings.hotkey;
-                if ui.checkbox(&mut hk, &format!("Global hotkey {} shows / hides this window", crate::plat::HOTKEY_LABEL)).changed() {
+                let hk_lbl = if is_zh() { format!("全局快捷键 {} 显示 / 隐藏窗口", crate::plat::HOTKEY_LABEL) } else { format!("Global hotkey {} shows / hides this window", crate::plat::HOTKEY_LABEL) };
+                if ui.checkbox(&mut hk, &hk_lbl).changed() {
                     self.settings.hotkey = hk;
                     tray::set_hotkey(hk);
                     changed = true;
                 }
                 let mut su = self.settings.startup;
-                if ui.checkbox(&mut su, os!("Start Search Everything (hidden in the tray) when I sign in to Windows", "Start with the computer (hidden in the menu bar, when I log in)")).changed() {
+                if ui.checkbox(&mut su, tr(os!("登录 Windows 时自动启动 Search Everything（隐藏在托盘）", "登录时随电脑启动（隐藏在菜单栏）"), os!("Start Search Everything (hidden in the tray) when I sign in to Windows", "Start with the computer (hidden in the menu bar, when I log in)"))).changed() {
                     self.settings.startup = su;
                     changed = true;
                     set_startup(su);
                 }
                 #[cfg(target_os = "macos")]
-                ui.label(egui::RichText::new("macOS may ask you once to allow the login item in System Settings > General > Login Items & Extensions.").color(mut_()).size(12.0));
+                ui.label(egui::RichText::new(tr("macOS 可能会提示您在“系统设置 > 通用 > 登录项与扩展”中允许此登录项。", "macOS may ask you once to allow the login item in System Settings > General > Login Items & Extensions.")).color(mut_()).size(12.0));
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new("Updates").strong());
-                changed |= ui.checkbox(&mut self.settings.update_check, "Look for a new version once a day (asks GitHub, sends nothing about you or your files)").changed();
+                ui.label(egui::RichText::new(tr("更新", "Updates")).strong());
+                changed |= ui.checkbox(&mut self.settings.update_check, tr("每天检查一次新版本（仅查询 GitHub，不发送任何个人或文件信息）", "Look for a new version once a day (asks GitHub, sends nothing about you or your files)")).changed();
                 ui.horizontal(|ui| {
-                    if secondary(ui, "Check now") { let c = ui.ctx().clone(); self.up_asked = true; self.settings.update_skip.clear(); crate::update::start_check(&self.up, move || c.request_repaint()); }
+                    if secondary(ui, tr("立即检查", "Check now")) { let c = ui.ctx().clone(); self.up_asked = true; self.settings.update_skip.clear(); crate::update::start_check(&self.up, move || c.request_repaint()); }
                     ui.label(egui::RichText::new(self.update_text()).color(mut_()));
                 });
             }
             Tab::Search => {
-                ui.label(egui::RichText::new("Search").strong());
-                changed |= ui.checkbox(&mut self.settings.case, "Match case").changed();
-                changed |= ui.checkbox(&mut self.settings.word, "Match whole word").changed();
-                changed |= ui.checkbox(&mut self.settings.path, "Match path (search in the full path, not only the name)").changed();
-                changed |= ui.checkbox(&mut self.settings.regex, "Enable regular expressions").changed();
+                ui.label(egui::RichText::new(tr("搜索", "Search")).strong());
+                changed |= ui.checkbox(&mut self.settings.case, tr("区分大小写", "Match case")).changed();
+                changed |= ui.checkbox(&mut self.settings.word, tr("全词匹配", "Match whole word")).changed();
+                changed |= ui.checkbox(&mut self.settings.path, tr("匹配路径（在完整路径中搜索，而不仅限文件名）", "Match path (search in the full path, not only the name)")).changed();
+                changed |= ui.checkbox(&mut self.settings.regex, tr("启用正则表达式", "Enable regular expressions")).changed();
             }
             Tab::View => {
-                ui.label(egui::RichText::new("View").strong());
-                changed |= ui.checkbox(&mut self.settings.show_status, "Show status bar").changed();
-                changed |= ui.checkbox(&mut self.settings.show_filter, "Show filter chips").changed();
-                changed |= ui.checkbox(&mut self.settings.details, os!("Show details pane (Alt+P)", "Show details pane (Option+P)")).changed();
+                ui.label(egui::RichText::new(tr("视图", "View")).strong());
+                changed |= ui.checkbox(&mut self.settings.show_status, tr("显示状态栏", "Show status bar")).changed();
+                changed |= ui.checkbox(&mut self.settings.show_filter, tr("显示筛选栏", "Show filter chips")).changed();
+                changed |= ui.checkbox(&mut self.settings.details, tr(os!("显示详情面板 (Alt+P)", "显示详情面板 (Option+P)"), os!("Show details pane (Alt+P)", "Show details pane (Option+P)"))).changed();
                 ui.add_space(6.0);
-                ui.label("Text size (list, headers, details, menus):");
+                ui.label(tr("字体大小（列表、表头、详情、菜单）：", "Text size (list, headers, details, menus):"));
                 ui.horizontal(|ui| {
                     if ui.button("  A-  ").clicked() { acts.push(Act::Font(-10)); }
                     ui.label(format!("{}%", self.settings.font_pct));
                     if ui.button("  A+  ").clicked() { acts.push(Act::Font(10)); }
-                    if ui.button("Reset").clicked() { acts.push(Act::Font(0)); }
+                    if ui.button(tr("重置", "Reset")).clicked() { acts.push(Act::Font(0)); }
                 });
                 ui.add_space(6.0);
-                ui.label("Theme:");
+                ui.label(tr("主题：", "Theme:"));
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(!self.settings.dark, "  Light  ").clicked() {
+                    if ui.selectable_label(!self.settings.dark, tr("  浅色  ", "  Light  ")).clicked() {
                         acts.push(Act::Theme(false));
                     }
-                    if ui.selectable_label(self.settings.dark, "  Dark  ").clicked() {
+                    if ui.selectable_label(self.settings.dark, tr("  深色  ", "  Dark  ")).clicked() {
                         acts.push(Act::Theme(true));
                     }
                 });
                 ui.add_space(6.0);
-                ui.label("Columns:");
+                ui.label(tr("显示列：", "Columns:"));
                 for i in 1..5 {
-                    changed |= ui.checkbox(&mut self.settings.col_vis[i], COLS[i]).changed();
+                    changed |= ui.checkbox(&mut self.settings.col_vis[i], col_name(i)).changed();
                 }
             }
             Tab::Indexes => {
-                ui.label(egui::RichText::new("Indexes").strong());
-                ui.label(format!(os!("NTFS drives: {} items   |   Other drives (e.g. Google Drive G:): {} items   |   Cloud accounts: {} items", "This Mac: {} items   |   External drives and cloud folders: {} items   |   Cloud accounts: {} items"),
-                    thousands(self.srcs[0].ix.entries.len()), thousands(self.srcs[1].ix.entries.len()), thousands(self.srcs[2].ix.entries.len())));
-                ui.label(egui::RichText::new(os!("NTFS drives are indexed live when the background indexer runs as administrator. Drives without an NTFS file table (Google Drive for desktop, USB sticks, FAT) are re-scanned on a timer.", "Your home folder, Applications and other system folders are indexed live (file system events). External drives and cloud folders (Google Drive, OneDrive, Dropbox, iCloud Drive) are re-scanned on a timer. Folders macOS protects (Mail, Safari...) need Full Disk Access.")).color(mut_()));
+                ui.label(egui::RichText::new(tr("索引", "Indexes")).strong());
+                let idx_counts = if is_zh() {
+                    format!(os!("NTFS 磁盘：{} 项   |   其他磁盘（如 Google Drive G:）：{} 项   |   云盘账号：{} 项", "此 Mac：{} 项   |   外接磁盘与云盘文件夹：{} 项   |   云盘账号：{} 项"),
+                        thousands(self.srcs[0].ix.entries.len()), thousands(self.srcs[1].ix.entries.len()), thousands(self.srcs[2].ix.entries.len()))
+                } else {
+                    format!(os!("NTFS drives: {} items   |   Other drives (e.g. Google Drive G:): {} items   |   Cloud accounts: {} items", "This Mac: {} items   |   External drives and cloud folders: {} items   |   Cloud accounts: {} items"),
+                        thousands(self.srcs[0].ix.entries.len()), thousands(self.srcs[1].ix.entries.len()), thousands(self.srcs[2].ix.entries.len()))
+                };
+                ui.label(idx_counts);
+                ui.label(egui::RichText::new(tr(os!("当后台索引器以管理员身份运行时，NTFS 磁盘会实时更新索引。无 NTFS 文件表的磁盘（如 Google Drive 桌面版、U 盘、FAT 格式）会按定时计划重新扫描。", "您的主文件夹、应用程序及其他系统文件夹会实时建立索引（文件系统事件）。外接磁盘和云盘文件夹（Google Drive、OneDrive、Dropbox、iCloud 云盘）会按定时计划重新扫描。受 macOS 保护的文件夹（邮件、Safari 等）需要开启完全磁盘访问权限。"), os!("NTFS drives are indexed live when the background indexer runs as administrator. Drives without an NTFS file table (Google Drive for desktop, USB sticks, FAT) are re-scanned on a timer.", "Your home folder, Applications and other system folders are indexed live (file system events). External drives and cloud folders (Google Drive, OneDrive, Dropbox, iCloud Drive) are re-scanned on a timer. Folders macOS protects (Mail, Safari...) need Full Disk Access."))).color(mut_()));
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new("Automatic re-scan").strong());
-                changed |= ui.checkbox(&mut self.settings.rescan_enabled, os!("Re-scan non-NTFS drives automatically", "Re-scan external drives and cloud folders automatically")).changed();
+                ui.label(egui::RichText::new(tr("自动重新扫描", "Automatic re-scan")).strong());
+                changed |= ui.checkbox(&mut self.settings.rescan_enabled, tr(os!("自动重新扫描非 NTFS 磁盘", "自动重新扫描外接磁盘和云盘文件夹"), os!("Re-scan non-NTFS drives automatically", "Re-scan external drives and cloud folders automatically"))).changed();
                 ui.horizontal(|ui| {
-                    ui.label("Every");
-                    changed |= ui.add_enabled(self.settings.rescan_enabled, egui::DragValue::new(&mut self.settings.rescan_minutes).range(1..=1440).suffix(" min")).changed();
-                    ui.label(egui::RichText::new("(applies at the next cycle)").color(mut_()));
+                    ui.label(tr("间隔", "Every"));
+                    changed |= ui.add_enabled(self.settings.rescan_enabled, egui::DragValue::new(&mut self.settings.rescan_minutes).range(1..=1440).suffix(tr(" 分钟", " min"))).changed();
+                    ui.label(egui::RichText::new(tr("（将在下一周期生效）", "(applies at the next cycle)")).color(mut_()));
                 });
                 ui.add_space(6.0);
-                ui.label(egui::RichText::new(os!("Keep the PC fast", "Keep the Mac fast")).strong());
-                changed |= ui.checkbox(&mut self.settings.pause_busy, os!("Pause background re-scans while the PC is busy (low battery, low memory)", "Pause background re-scans while the Mac is busy (low battery, low memory)")).changed();
+                ui.label(egui::RichText::new(tr(os!("保持电脑流畅", "保持 Mac 流畅"), os!("Keep the PC fast", "Keep the Mac fast"))).strong());
+                changed |= ui.checkbox(&mut self.settings.pause_busy, tr(os!("电脑繁忙时暂停后台扫描（低电量、低内存）", "Mac 繁忙时暂停后台扫描（低电量、低内存）"), os!("Pause background re-scans while the PC is busy (low battery, low memory)", "Pause background re-scans while the Mac is busy (low battery, low memory)"))).changed();
                 ui.horizontal(|ui| {
-                    ui.label("Free the index from memory after the window was hidden for");
-                    changed |= ui.add(egui::DragValue::new(&mut self.settings.free_min).range(0..=1440).suffix(" min")).changed();
-                    ui.label(egui::RichText::new("(0 = keep it; reloading takes a second or two)").color(mut_()));
+                    ui.label(tr("窗口隐藏超过以下时间后释放内存中的索引：", "Free the index from memory after the window was hidden for"));
+                    changed |= ui.add(egui::DragValue::new(&mut self.settings.free_min).range(0..=1440).suffix(tr(" 分钟", " min"))).changed();
+                    ui.label(egui::RichText::new(tr("（0 = 始终保留；重新加载只需一两秒）", "(0 = keep it; reloading takes a second or two)")).color(mut_()));
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Busy means CPU above");
+                    ui.label(tr("CPU 占用高于此值视为繁忙：", "Busy means CPU above"));
                     changed |= ui.add_enabled(self.settings.pause_busy, egui::DragValue::new(&mut self.settings.busy_cpu).range(20..=95).suffix(" %")).changed();
-                    ui.label(egui::RichText::new("Re-scans run at low priority. \"Re-scan now\" always runs.").color(mut_()));
+                    ui.label(egui::RichText::new(tr("后台扫描以低优先级运行，“立即重新扫描”不受限制。", "Re-scans run at low priority. \"Re-scan now\" always runs.")).color(mut_()));
                 });
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Re-scan now").clicked() { acts.push(Act::Rescan); }
-                    if ui.button("Force full rebuild").clicked() { acts.push(Act::Rebuild); }
-                    if self.scan.scanning { ui.label(egui::RichText::new("Scanning...").color(acc())); }
+                    if ui.button(tr("立即重新扫描", "Re-scan now")).clicked() { acts.push(Act::Rescan); }
+                    if ui.button(tr("强制完全重建", "Force full rebuild")).clicked() { acts.push(Act::Rebuild); }
+                    if self.scan.scanning { ui.label(egui::RichText::new(tr("正在扫描...", "Scanning...")).color(acc())); }
                 });
-                ui.label(egui::RichText::new(format!("Data folder: {}", ev_cloud::data_dir().display())).color(mut_()));
+                ui.label(egui::RichText::new(format!("{} {}", tr("数据目录：", "Data folder:"), ev_cloud::data_dir().display())).color(mut_()));
             }
             Tab::Cloud => {
                 self.cloud_page(ctx, ui, acts);
@@ -2086,8 +2146,8 @@ impl App {
     }
 
     fn cloud_page(&mut self, ctx: &egui::Context, ui: &mut Ui, acts: &mut Vec<Act>) {
-        ui.label(egui::RichText::new("Cloud drives").strong());
-        ui.label(egui::RichText::new(os!("Search files in Google Drive, OneDrive and Dropbox together with your PC. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).", "Search files in Google Drive, OneDrive and Dropbox together with your Mac. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).")).color(mut_()));
+        ui.label(egui::RichText::new(tr("云盘", "Cloud drives")).strong());
+        ui.label(egui::RichText::new(tr(os!("将 Google Drive、OneDrive 和 Dropbox 中的文件与本机文件一起搜索。仅读取文件名、大小和日期（只读权限），不会下载文件内容。每个服务都需要您自行创建免费的“Client ID”（步骤如下）。", "将 Google Drive、OneDrive 和 Dropbox 中的文件与此 Mac 上的文件一起搜索。仅读取文件名、大小和日期（只读权限），不会下载文件内容。每个服务都需要您自行创建免费的“Client ID”（步骤如下）。"), os!("Search files in Google Drive, OneDrive and Dropbox together with your PC. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below).", "Search files in Google Drive, OneDrive and Dropbox together with your Mac. Only names, sizes and dates are read (read-only); nothing is downloaded. Each service needs a free \"client ID\" that you create once (steps below)."))).color(mut_()));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
             for (i, (key, label, _)) in ev_cloud::PROVIDERS.iter().enumerate() {
@@ -2097,7 +2157,7 @@ impl App {
                     let cf = ev_cloud::configured(key);
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(*label).strong());
-                        let (t, c) = if si { ("  - signed in", Color32::from_rgb(16, 124, 16)) } else if cf { ("  - ready to sign in", mut_()) } else { ("  - not set up", mut_()) };
+                        let (t, c) = if si { (tr("  - 已登录", "  - signed in"), Color32::from_rgb(16, 124, 16)) } else if cf { (tr("  - 可登录", "  - ready to sign in"), mut_()) } else { (tr("  - 未配置", "  - not set up"), mut_()) };
                         ui.label(egui::RichText::new(t).color(c));
                     });
                     ui.horizontal(|ui| {
@@ -2111,63 +2171,95 @@ impl App {
                         });
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Save").clicked() {
+                        if ui.button(tr("保存", "Save")).clicked() {
                             ev_cloud::set_client(key, &self.cloud_edit[i].0, &self.cloud_edit[i].1);
-                            self.log.push(format!("{label}: saved"));
+                            self.log.push(format!("{label}: {}", tr("已保存", "saved")));
                         }
-                        if ui.add_enabled(!self.cloud_edit[i].0.trim().is_empty(), egui::Button::new("Sign in...")).clicked() {
+                        if ui.add_enabled(!self.cloud_edit[i].0.trim().is_empty(), egui::Button::new(tr("登录...", "Sign in..."))).clicked() {
                             ev_cloud::set_client(key, &self.cloud_edit[i].0, &self.cloud_edit[i].1);
                             let tx = self.tx.clone();
                             let k = key.to_string();
                             let c = ctx.clone();
+                            let ok_msg = tr("登录成功 - 请点击“立即同步”", "signed in - now use Sync Cloud Drives Now").to_string();
                             std::thread::spawn(move || {
                                 let r = ev_cloud::login(&k);
                                 let _ = tx.send(Msg::Log(match r {
-                                    Ok(_) => format!("{k}: signed in - now use Sync Cloud Drives Now"),
+                                    Ok(_) => format!("{k}: {ok_msg}"),
                                     Err(e) => format!("{k}: {e}"),
                                 }));
                                 c.request_repaint();
                             });
                         }
-                        if ui.add_enabled(si, egui::Button::new("Sign out")).clicked() {
+                        if ui.add_enabled(si, egui::Button::new(tr("退出登录", "Sign out"))).clicked() {
                             ev_cloud::sign_out(key);
                         }
-                        if ui.add_enabled(si, egui::Button::new("Sync now")).clicked() {
+                        if ui.add_enabled(si, egui::Button::new(tr("立即同步", "Sync now"))).clicked() {
                             acts.push(Act::SyncCloud);
                         }
                     });
-                    egui::CollapsingHeader::new("How to get it (step by step)").id_salt(("guide", i)).show(ui, |ui| {
+                    egui::CollapsingHeader::new(tr("如何获取（分步指南）", "How to get it (step by step)")).id_salt(("guide", i)).show(ui, |ui| {
                         let (steps, link): (&[&str], (&str, &str)) = match *key {
                             "google" => (
-                                &[
-                                    "1. Open the Google Cloud Console and create a project (any name).",
-                                    "2. APIs & Services > Library > search \"Google Drive API\" > Enable.",
-                                    "3. APIs & Services > OAuth consent screen: choose External, fill the app name and your e-mail, add yourself under \"Test users\".",
-                                    "    Add the scope  .../auth/drive.metadata.readonly  (read-only file names). Tip: later click \"Publish app\", otherwise Google signs you out every 7 days.",
-                                    "4. Credentials > Create credentials > OAuth client ID > Application type: Desktop app.",
-                                    "5. Copy the Client ID and Client secret into the boxes above, press Save, then Sign in and pick your Google account in the browser.",
-                                ],
-                                ("Open Google Cloud Console", "https://console.cloud.google.com/apis/credentials"),
+                                if is_zh() {
+                                    &[
+                                        "1. 打开 Google Cloud Console 并创建一个项目（名称随意）。",
+                                        "2. APIs & Services > Library > 搜索 \"Google Drive API\" > 启用 (Enable)。",
+                                        "3. APIs & Services > OAuth consent screen：选择 External，填写应用名称和您的邮箱，在 \"Test users\" 中添加自己。",
+                                        "    添加权限范围 .../auth/drive.metadata.readonly（只读文件名）。提示：之后可点击 \"Publish app\"，否则 Google 每 7 天会要求重新登录。",
+                                        "4. Credentials > Create credentials > OAuth client ID > Application type 选择 Desktop app。",
+                                        "5. 将 Client ID 和 Client secret 复制到上方输入框，点击“保存”，然后点击“登录...”并在浏览器中选择您的 Google 账号。",
+                                    ]
+                                } else {
+                                    &[
+                                        "1. Open the Google Cloud Console and create a project (any name).",
+                                        "2. APIs & Services > Library > search \"Google Drive API\" > Enable.",
+                                        "3. APIs & Services > OAuth consent screen: choose External, fill the app name and your e-mail, add yourself under \"Test users\".",
+                                        "    Add the scope  .../auth/drive.metadata.readonly  (read-only file names). Tip: later click \"Publish app\", otherwise Google signs you out every 7 days.",
+                                        "4. Credentials > Create credentials > OAuth client ID > Application type: Desktop app.",
+                                        "5. Copy the Client ID and Client secret into the boxes above, press Save, then Sign in and pick your Google account in the browser.",
+                                    ]
+                                },
+                                (tr("打开 Google Cloud Console", "Open Google Cloud Console"), "https://console.cloud.google.com/apis/credentials"),
                             ),
                             "onedrive" => (
-                                &[
-                                    "1. Open the Azure portal > Microsoft Entra ID > App registrations > New registration.",
-                                    "2. Supported account types: \"Accounts in any organizational directory and personal Microsoft accounts\".",
-                                    "3. Redirect URI: platform \"Mobile and desktop applications\" (public client), value  http://localhost",
-                                    "4. Authentication > Allow public client flows = Yes.   API permissions > Add > Microsoft Graph > Delegated > Files.Read.All.",
-                                    "5. Copy the \"Application (client) ID\" into the box above, press Save, then Sign in.",
-                                    "Note: university / work accounts may need your IT admin to approve the permission. One account per service for now.",
-                                ],
-                                ("Open Azure App registrations", "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"),
+                                if is_zh() {
+                                    &[
+                                        "1. 打开 Azure 门户 > Microsoft Entra ID > 应用注册 (App registrations) > 新注册。",
+                                        "2. 受支持的账户类型选择：“任何组织目录中的账户和个人 Microsoft 账户”。",
+                                        "3. 重定向 URI：平台选择“移动和桌面应用程序”(公共客户端)，值填写 http://localhost。",
+                                        "4. 身份验证 > 允许公共客户端流 = 是。API 权限 > 添加 > Microsoft Graph > 委托的权限 > Files.Read.All。",
+                                        "5. 将“应用程序 (客户端) ID”复制到上方输入框，点击“保存”，然后点击“登录...”。",
+                                        "注意：学校/工作账号可能需要 IT 管理员批准权限。目前每个服务仅支持登录一个账号。",
+                                    ]
+                                } else {
+                                    &[
+                                        "1. Open the Azure portal > Microsoft Entra ID > App registrations > New registration.",
+                                        "2. Supported account types: \"Accounts in any organizational directory and personal Microsoft accounts\".",
+                                        "3. Redirect URI: platform \"Mobile and desktop applications\" (public client), value  http://localhost",
+                                        "4. Authentication > Allow public client flows = Yes.   API permissions > Add > Microsoft Graph > Delegated > Files.Read.All.",
+                                        "5. Copy the \"Application (client) ID\" into the box above, press Save, then Sign in.",
+                                        "Note: university / work accounts may need your IT admin to approve the permission. One account per service for now.",
+                                    ]
+                                },
+                                (tr("打开 Azure 应用注册", "Open Azure App registrations"), "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"),
                             ),
                             _ => (
-                                &[
-                                    "1. Open the Dropbox App Console > Create app > Scoped access > Full Dropbox > give it any name.",
-                                    "2. Permissions tab: tick  files.metadata.read  and press Submit.",
-                                    "3. Settings tab > OAuth 2 > Redirect URIs: add  http://localhost:53682  and press Add.",
-                                    "4. Copy the \"App key\" into the box above, press Save, then Sign in.",
-                                ],
-                                ("Open Dropbox App Console", "https://www.dropbox.com/developers/apps"),
+                                if is_zh() {
+                                    &[
+                                        "1. 打开 Dropbox App Console > Create app > Scoped access > Full Dropbox > 填写任意名称。",
+                                        "2. Permissions 选项卡：勾选 files.metadata.read 并点击 Submit。",
+                                        "3. Settings 选项卡 > OAuth 2 > Redirect URIs：添加 http://localhost:53682 并点击 Add。",
+                                        "4. 将 \"App key\" 复制到上方输入框，点击“保存”，然后点击“登录...”。",
+                                    ]
+                                } else {
+                                    &[
+                                        "1. Open the Dropbox App Console > Create app > Scoped access > Full Dropbox > give it any name.",
+                                        "2. Permissions tab: tick  files.metadata.read  and press Submit.",
+                                        "3. Settings tab > OAuth 2 > Redirect URIs: add  http://localhost:53682  and press Add.",
+                                        "4. Copy the \"App key\" into the box above, press Save, then Sign in.",
+                                    ]
+                                },
+                                (tr("打开 Dropbox App Console", "Open Dropbox App Console"), "https://www.dropbox.com/developers/apps"),
                             ),
                         };
                         for s in steps {

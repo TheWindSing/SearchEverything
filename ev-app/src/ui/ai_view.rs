@@ -65,8 +65,8 @@ pub(super) fn keep_fresh() {
 fn place(h: &Hit) -> Option<String> {
     use ev_ai::store::*;
     match h.kind {
-        SOUND | FRAME => Some(format!("at {}:{:02}", h.loc / 60, h.loc % 60)),
-        _ if h.loc > 0 => Some(format!("{} {}", if h.path.to_lowercase().ends_with(".pptx") { "slide" } else { "page" }, h.loc)),
+        SOUND | FRAME => Some(format!("{} {}:{:02}", tr("位于", "at"), h.loc / 60, h.loc % 60)),
+        _ if h.loc > 0 => Some(if is_zh() { format!("第 {} {}", h.loc, if h.path.to_lowercase().ends_with(".pptx") { "页幻灯片" } else { "页" }) } else { format!("{} {}", if h.path.to_lowercase().ends_with(".pptx") { "slide" } else { "page" }, h.loc) }),
         _ => None,
     }
 }
@@ -121,7 +121,7 @@ impl App {
                         if self.ai.cfg.folders.is_empty() { self.ai.cfg.folders = default_folders(); }
                         self.ai_save();
                         start_index();
-                        self.toast("AI search is ready. It is now reading your files in the background.");
+                        self.toast(tr("AI 搜索已就绪，正在后台读取您的文件。", "AI search is ready. It is now reading your files in the background."));
                     }
                 }
             }
@@ -209,13 +209,13 @@ impl App {
     pub(super) fn ai_status_text(&self) -> String {
         let s = &self.ai.st;
         match s.state.as_str() {
-            "looking" => "Looking for new files...".into(),
-            "reading" => format!("Reading your files: {} of {}", thousands(s.done as usize), thousands(s.total as usize)),
-            "paused" => format!("{} - reading continues when the PC is free", s.note),
-            "stopped" => format!("Stopped. {} files ready to search.", thousands(s.files as usize)),
-            "error" => format!("Problem: {}", s.note),
-            "done" => format!("Up to date. {} files ready to search.", thousands(s.files as usize)),
-            _ => "Not started yet".into(),
+            "looking" => tr("正在查找新文件...", "Looking for new files...").into(),
+            "reading" => if is_zh() { format!("正在读取文件：{} / {}", thousands(s.done as usize), thousands(s.total as usize)) } else { format!("Reading your files: {} of {}", thousands(s.done as usize), thousands(s.total as usize)) },
+            "paused" => format!("{} - {}", s.note, tr("电脑空闲时将继续读取", "reading continues when the PC is free")),
+            "stopped" => if is_zh() { format!("已停止。{} 个文件已就绪。", thousands(s.files as usize)) } else { format!("Stopped. {} files ready to search.", thousands(s.files as usize)) },
+            "error" => format!("{}: {}", tr("出错", "Problem"), s.note),
+            "done" => if is_zh() { format!("已是最新。{} 个文件已就绪。", thousands(s.files as usize)) } else { format!("Up to date. {} files ready to search.", thousands(s.files as usize)) },
+            _ => tr("尚未开始", "Not started yet").into(),
         }
     }
 
@@ -236,13 +236,13 @@ impl App {
             egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 14, top: 8, bottom: 6 }).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    for (i, (n, c)) in [("All", None), ("Pictures", Some(6)), ("Documents", Some(0)), ("Audio", Some(2)), ("Videos", Some(4))].into_iter().enumerate() {
+                    for (i, (n, c)) in [(tr("全部", "All"), None), (tr("图片", "Pictures"), Some(6)), (tr("文档", "Documents"), Some(0)), (tr("音频", "Audio"), Some(2)), (tr("视频", "Videos"), Some(4))].into_iter().enumerate() {
                         if i > 0 && !self.ai.cfg.kinds[i - 1] { continue; }
                         if i > 2 && !self.ai.media { continue; }
                         if chip(ui, n, self.ai.kind == i, c.map(kind_color)) { self.ai.kind = i; }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.ai.waiting { ui.add(egui::Spinner::new().size(16.0)); ui.label(egui::RichText::new("Searching...").color(mut_())); }
+                        if self.ai.waiting { ui.add(egui::Spinner::new().size(16.0)); ui.label(egui::RichText::new(tr("正在搜索...", "Searching...")).color(mut_())); }
                     });
                 });
             });
@@ -252,12 +252,13 @@ impl App {
                     ui.set_max_width(560.0);
                     if let Some(e) = &self.ai.err { ui.label(egui::RichText::new(e).color(txt())); return; }
                     let q = self.query.trim().is_empty();
-                    ui.label(egui::RichText::new(if q { "Describe what you are looking for" } else if self.ai.waiting { "Searching..." } else { "Nothing matches this description" }).size(19.0 * fscale()).strong());
+                    ui.label(egui::RichText::new(if q { tr("描述您要查找的内容", "Describe what you are looking for") } else if self.ai.waiting { tr("正在搜索...", "Searching...") } else { tr("未找到匹配该描述的文件", "Nothing matches this description") }).size(19.0 * fscale()).strong());
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new(if q { "AI search looks inside your files, so the file name does not matter." } else { "Try other words, or turn AI off to search by file name." }).color(mut_()));
+                    ui.label(egui::RichText::new(if q { tr("AI 搜索会理解文件内容，无需记住文件名。", "AI search looks inside your files, so the file name does not matter.") } else { tr("请尝试其他描述，或关闭 AI 以按文件名搜索。", "Try other words, or turn AI off to search by file name.") }).color(mut_()));
                     ui.add_space(12.0);
                     if q {
-                        for ex in ["a cat lying on a sofa", "rental agreement that mentions pets", "screenshot of a printer error"] {
+                        let exs = if is_zh() { ["躺在沙发上的猫", "提到宠物的租房合同", "打印机报错截图"] } else { ["a cat lying on a sofa", "rental agreement that mentions pets", "screenshot of a printer error"] };
+                        for ex in exs {
                             if ui.add(egui::Button::new(format!("\u{201c}{ex}\u{201d}")).fill(chipbg())).clicked() { self.query = ex.into(); }
                         }
                     }
@@ -273,7 +274,7 @@ impl App {
                 for (n, (idx, h)) in list.iter().enumerate() {
                     if n == 0 || (was && !h.strong) {
                         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0 * k), egui::Sense::hover());
-                        ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, if h.strong { "Best matches" } else { "Weaker matches" }, f(12.5), mut_());
+                        ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, if h.strong { tr("最佳匹配", "Best matches") } else { tr("相关匹配", "Weaker matches") }, f(12.5), mut_());
                     }
                     was = h.strong;
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), rh), egui::Sense::click());
@@ -321,7 +322,7 @@ impl App {
                     if resp.double_clicked() { open = Some((h.path.clone(), 0)); }
                     if hov {
                         let mut bx = right;
-                        for (a, tx) in [(2u8, "Copy path"), (1, "Show in folder"), (0, "Open")] {
+                        for (a, tx) in [(2u8, tr("复制路径", "Copy path")), (1, tr("打开所在文件夹", "Show in folder")), (0, tr("打开", "Open"))] {
                             let g = p.layout_no_wrap(tx.into(), f(12.5), txt());
                             let b = egui::Rect::from_min_size(pos2(bx - g.size().x - 18.0, t.top() - 3.0), g.size() + vec2(18.0, 8.0));
                             let br = ui.interact(b, egui::Id::new(("aib", idx, a)), egui::Sense::click());
@@ -337,7 +338,7 @@ impl App {
         });
         if let Some((p, a)) = open {
             match a {
-                2 => { ctx.copy_text(p); self.toast("Copied the path"); }
+                2 => { ctx.copy_text(p); self.toast(tr("已复制路径", "Copied the path")); }
                 1 => { use std::os::windows::process::CommandExt; let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{p}\"")).spawn(); }
                 _ => { let _ = std::process::Command::new("explorer.exe").arg(&p).spawn(); }
             }
@@ -349,20 +350,21 @@ impl App {
         if let Some(j) = self.ai.job.clone() {
             let total = dl::total_bytes(self.ai.full);
             let done = j.done.load(Ordering::Relaxed);
-            ui.label(egui::RichText::new(format!("{}   {} of {}", j.note.lock().unwrap(), mb(done), mb(total))).color(txt()));
+            ui.label(egui::RichText::new(format!("{}   {} {} {}", j.note.lock().unwrap(), mb(done), tr("/", "of"), mb(total))).color(txt()));
             ui.add_space(4.0);
             bar(ui, done as f32 / total as f32, ui.available_width().min(520.0));
             ui.add_space(4.0);
-            ui.label(egui::RichText::new("You can close this window and keep using the app while it downloads.").color(mut_()).size(12.5));
+            ui.label(egui::RichText::new(tr("下载期间可关闭此窗口并继续使用软件。", "You can close this window and keep using the app while it downloads.")).color(mut_()).size(12.5));
             return;
         }
         for (full, t, d) in [
-            (true, "Documents, pictures, audio and video", "Finds photos by what they show. Audio and video can be turned on in Options."),
-            (false, "Documents only", "Smaller. Pictures and scans are still found by the words in them."),
+            (true, tr("文档、图片、音频和视频", "Documents, pictures, audio and video"), tr("可通过画面内容查找照片；音频和视频可在“选项”中开启。", "Finds photos by what they show. Audio and video can be turned on in Options.")),
+            (false, tr("仅文档", "Documents only"), tr("体积更小。图片和扫描件仍可通过其中的文字被搜到。", "Smaller. Pictures and scans are still found by the words in them.")),
         ] {
             ui.horizontal(|ui| {
                 ui.radio_value(&mut self.ai.full, full, egui::RichText::new(t).strong());
-                ui.label(egui::RichText::new(format!("{} download", mb(dl::missing_bytes(full)))).color(mut_()));
+                let dl_txt = if is_zh() { format!("需下载 {}", mb(dl::missing_bytes(full))) } else { format!("{} download", mb(dl::missing_bytes(full))) };
+                ui.label(egui::RichText::new(dl_txt).color(mut_()));
             });
             ui.horizontal(|ui| { ui.add_space(26.0); ui.add(egui::Label::new(egui::RichText::new(d).color(mut_()).size(13.0)).wrap()); });
             ui.add_space(4.0);
@@ -372,22 +374,22 @@ impl App {
     pub(super) fn ai_prompt(&mut self, ctx: &egui::Context) {
         if !self.ai.prompt { return; }
         let (mut go, mut later, mut cancel) = (false, false, false);
-        let closed = modal_window(ctx, "Search inside your files with AI?", 540.0, |ui| {
-            ui.add(egui::Label::new("Describe a file in your own words, for example \u{201c}photo of a cat\u{201d} or \u{201c}contract about pets\u{201d}, and find it even if you forgot its name.").wrap());
+        let closed = modal_window(ctx, tr("使用 AI 搜索文件内容？", "Search inside your files with AI?"), 540.0, |ui| {
+            ui.add(egui::Label::new(tr("用自己的话描述文件内容（例如“猫的照片”或“关于宠物的合同”），即使忘了文件名也能找到。", "Describe a file in your own words, for example \u{201c}photo of a cat\u{201d} or \u{201c}contract about pets\u{201d}, and find it even if you forgot its name.")).wrap());
             ui.add_space(6.0);
-            ui.add(egui::Label::new(egui::RichText::new("This is optional and needs a one-time download. Everything then runs on this PC: your files and searches are not sent anywhere.").color(mut_())).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr("此功能为可选项，需要一次性下载模型。下载后完全在本地运行，您的文件和搜索内容不会上传到任何地方。", "This is optional and needs a one-time download. Everything then runs on this PC: your files and searches are not sent anywhere.")).color(mut_())).wrap());
             ui.add_space(12.0);
             self.ai_offer(ui);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("You can also do this later in Options > AI search.").color(mut_()).size(12.5));
+                ui.label(egui::RichText::new(tr("您也可以稍后在“选项 > AI 搜索”中启用。", "You can also do this later in Options > AI search.")).color(mut_()).size(12.5));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.ai.job.is_some() {
-                        if primary(ui, "Close") { later = true; }
-                        if secondary(ui, "Stop") { cancel = true; }
+                        if primary(ui, tr("关闭", "Close")) { later = true; }
+                        if secondary(ui, tr("停止", "Stop")) { cancel = true; }
                     } else {
-                        if primary(ui, "Download") { go = true; }
-                        if secondary(ui, "Not now") { later = true; }
+                        if primary(ui, tr("下载", "Download")) { go = true; }
+                        if secondary(ui, tr("暂不", "Not now")) { later = true; }
                     }
                 });
             });
@@ -397,55 +399,55 @@ impl App {
         if closed || later { self.ai.prompt = false; }
     }
     pub(super) fn ai_page(&mut self, ui: &mut Ui) {
-        ui.label(egui::RichText::new("AI search").strong());
-        ui.add(egui::Label::new(egui::RichText::new("Finds files by what they show or say. It runs only on this PC; files and searches are not sent anywhere.").color(mut_())).wrap());
+        ui.label(egui::RichText::new(tr("AI 搜索", "AI search")).strong());
+        ui.add(egui::Label::new(egui::RichText::new(tr("根据画面或文字内容查找文件。完全在本地运行，文件和搜索记录不会上传到任何地方。", "Finds files by what they show or say. It runs only on this PC; files and searches are not sent anywhere.")).color(mut_())).wrap());
         ui.add_space(8.0);
         if !self.ai.installed || self.ai.job.is_some() {
             self.ai_offer(ui);
             ui.add_space(8.0);
             if self.ai.job.is_some() {
-                if secondary(ui, "Stop") { if let Some(j) = &self.ai.job { j.cancel.store(true, Ordering::Relaxed); } }
-            } else if primary(ui, "Download") { self.ai_download(self.ai.full); }
+                if secondary(ui, tr("停止", "Stop")) { if let Some(j) = &self.ai.job { j.cancel.store(true, Ordering::Relaxed); } }
+            } else if primary(ui, tr("下载", "Download")) { self.ai_download(self.ai.full); }
             return;
         }
         let mut ch = false;
-        ch |= ui.checkbox(&mut self.ai.cfg.enabled, "Use AI search (the AI button in the search box)").changed();
+        ch |= ui.checkbox(&mut self.ai.cfg.enabled, tr("启用 AI 搜索（搜索框中的 AI 按钮）", "Use AI search (the AI button in the search box)")).changed();
         if ch && !self.ai.cfg.enabled { self.ai.on = false; self.ai.to = None; ev_ai::index::stop(); }
         ui.add_enabled_ui(self.ai.cfg.enabled, |ui| {
             ui.add_space(6.0);
-            ui.label(egui::RichText::new("Folders to read").strong());
+            ui.label(egui::RichText::new(tr("要读取的文件夹", "Folders to read")).strong());
             let mut rm = None;
             egui::ScrollArea::vertical().max_height(104.0).id_salt("aif").show(ui, |ui| {
                 for (i, d) in self.ai.cfg.folders.iter().enumerate() {
                     ui.horizontal(|ui| {
-                        if ui.add(egui::Button::new(egui::RichText::new("\u{2715}").color(mut_())).frame(false)).on_hover_text("Remove from the list (your files stay)").clicked() { rm = Some(i); }
+                        if ui.add(egui::Button::new(egui::RichText::new("\u{2715}").color(mut_())).frame(false)).on_hover_text(tr("从列表中移除（不会删除您的文件）", "Remove from the list (your files stay)")).clicked() { rm = Some(i); }
                         ui.add(egui::Label::new(d).truncate());
                     });
                 }
             });
             if let Some(i) = rm { self.ai.cfg.folders.remove(i); ch = true; }
-            if ui.button("Add folder...").clicked() {
+            if ui.button(tr("添加文件夹...", "Add folder...")).clicked() {
                 if let Some(p) = rfd::FileDialog::new().pick_folder() {
                     let p = p.display().to_string();
                     if !self.ai.cfg.folders.contains(&p) { self.ai.cfg.folders.push(p); ch = true; }
                 }
             }
             ui.add_space(6.0);
-            ui.label(egui::RichText::new("What to read").strong());
+            ui.label(egui::RichText::new(tr("读取范围", "What to read")).strong());
             ui.horizontal(|ui| {
-                ch |= ui.checkbox(&mut self.ai.cfg.kinds[1], "Documents").changed();
-                ch |= ui.checkbox(&mut self.ai.cfg.kinds[0], if self.ai.media { "Pictures" } else { "Words in pictures" }).changed();
+                ch |= ui.checkbox(&mut self.ai.cfg.kinds[1], tr("文档", "Documents")).changed();
+                ch |= ui.checkbox(&mut self.ai.cfg.kinds[0], if self.ai.media { tr("图片", "Pictures") } else { tr("图片中的文字", "Words in pictures") }).changed();
                 ui.add_enabled_ui(self.ai.media, |ui| {
-                    ch |= ui.checkbox(&mut self.ai.cfg.kinds[2], "Audio (slow)").changed();
-                    ch |= ui.checkbox(&mut self.ai.cfg.kinds[3], "Video (slow)").changed();
+                    ch |= ui.checkbox(&mut self.ai.cfg.kinds[2], tr("音频（较慢）", "Audio (slow)")).changed();
+                    ch |= ui.checkbox(&mut self.ai.cfg.kinds[3], tr("视频（较慢）", "Video (slow)")).changed();
                 });
             });
             if !self.ai.media {
                 ui.horizontal(|ui| {
-                    if ui.button(format!("Add picture, audio and video search ({})", mb(dl::missing_bytes(true)))).clicked() { self.ai.full = true; self.ai_download(true); }
+                    if ui.button(format!("{} ({})", tr("添加图片、音频和视频搜索", "Add picture, audio and video search"), mb(dl::missing_bytes(true)))).clicked() { self.ai.full = true; self.ai_download(true); }
                 });
             }
-            ui.add(egui::Label::new(egui::RichText::new("Not read: online-only cloud files, hidden files, program and source code folders, and files whose names suggest passwords or keys.").color(mut_()).size(12.5)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr("不读取：仅在线云端文件、隐藏文件、程序和源码目录，以及文件名疑似包含密码或密钥的文件。", "Not read: online-only cloud files, hidden files, program and source code folders, and files whose names suggest passwords or keys.")).color(mut_()).size(12.5)).wrap());
         });
         ui.add_space(8.0);
         ui.separator();
@@ -454,17 +456,23 @@ impl App {
         ui.add(egui::Label::new(self.ai_status_text()).wrap());
         if busy && s.total > 0 { bar(ui, s.done as f32 / s.total as f32, 420.0); }
         if s.files > 0 {
-            ui.label(egui::RichText::new(format!("{} pictures, {} documents, {} audio, {} video{}", s.kinds[0], s.kinds[1], s.kinds[2], s.kinds[3], if s.device.is_empty() { String::new() } else { format!("   |   runs on the {}", s.device) })).color(mut_()).size(12.5));
+            let dev = if s.device.is_empty() { String::new() } else { format!("   |   {} {}", tr("运行于", "runs on the"), s.device) };
+            let summary = if is_zh() {
+                format!("{} 张图片，{} 份文档，{} 个音频，{} 个视频{}", s.kinds[0], s.kinds[1], s.kinds[2], s.kinds[3], dev)
+            } else {
+                format!("{} pictures, {} documents, {} audio, {} video{}", s.kinds[0], s.kinds[1], s.kinds[2], s.kinds[3], dev)
+            };
+            ui.label(egui::RichText::new(summary).color(mut_()).size(12.5));
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if busy { if ui.button("Stop reading").clicked() { ev_ai::index::stop(); } }
-            else if ui.add_enabled(self.ai.cfg.enabled, egui::Button::new("Read new files now")).clicked() { self.ai_save(); start_index(); self.ai.checked = None; }
+            if busy { if ui.button(tr("停止读取", "Stop reading")).clicked() { ev_ai::index::stop(); } }
+            else if ui.add_enabled(self.ai.cfg.enabled, egui::Button::new(tr("立即读取新文件", "Read new files now"))).clicked() { self.ai_save(); start_index(); self.ai.checked = None; }
             if self.ai.sure {
-                ui.label("Delete the model and the AI index? Your own files stay.");
-                if ui.button("Delete").clicked() { self.ai.sure = false; self.ai_remove(); }
-                if ui.button("Keep").clicked() { self.ai.sure = false; }
-            } else if ui.button("Remove AI search...").clicked() { self.ai.sure = true; }
+                ui.label(tr("确定删除模型和 AI 索引？您的个人文件将保留。", "Delete the model and the AI index? Your own files stay."));
+                if ui.button(tr("删除", "Delete")).clicked() { self.ai.sure = false; self.ai_remove(); }
+                if ui.button(tr("保留", "Keep")).clicked() { self.ai.sure = false; }
+            } else if ui.button(tr("移除 AI 搜索...", "Remove AI search...")).clicked() { self.ai.sure = true; }
         });
         if ch {
             self.ai_save();
@@ -492,6 +500,6 @@ impl App {
         self.ai.installed = dl::installed();
         self.ai.media = dl::has_media();
         self.ai.st = Default::default();
-        match r { Ok(()) => self.toast("AI search was removed"), Err(e) => self.toast(&e) }
+        match r { Ok(()) => self.toast(tr("已移除 AI 搜索", "AI search was removed")), Err(e) => self.toast(&e) }
     }
 }

@@ -25,7 +25,7 @@ pub fn tz_offset() -> i64 {
 pub fn load_fonts(fonts: &mut eframe::egui::FontDefinitions) -> Vec<String> {
     let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     let mut fam = vec![];
-    for (key, file) in [("ui", "segoeui.ttf"), ("sym", "seguisym.ttf"), ("sbf", "seguisb.ttf")] {
+    for (key, file) in [("ui", "segoeui.ttf"), ("sym", "seguisym.ttf"), ("cjk", "msyh.ttc"), ("cjk2", "simsun.ttc"), ("sbf", "seguisb.ttf")] {
         if let Ok(d) = std::fs::read(format!("{win}\\Fonts\\{file}")) {
             fonts.font_data.insert(key.into(), std::sync::Arc::new(eframe::egui::FontData::from_owned(d)));
             if key != "sbf" { fam.push(key.to_string()); }

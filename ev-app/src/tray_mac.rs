@@ -94,9 +94,9 @@ pub fn init(ctx: &eframe::egui::Context, show_icon: bool, hotkey: bool) {
     // ---- application menu
     let menu = Menu::new();
     let app_menu = Submenu::new(TITLE, true);
-    let about = MenuItem::with_id("about", "About Search Everything", true, None);
-    let prefs = MenuItem::with_id("prefs", "Preferences...", true, Some(Accelerator::new(Some(Modifiers::SUPER), Code::Comma)));
-    let quit = MenuItem::with_id("quit", "Quit Search Everything", true, Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ)));
+    let about = MenuItem::with_id("about", crate::settings::tr("关于 Search Everything", "About Search Everything"), true, None);
+    let prefs = MenuItem::with_id("prefs", crate::settings::tr("偏好设置...", "Preferences..."), true, Some(Accelerator::new(Some(Modifiers::SUPER), Code::Comma)));
+    let quit = MenuItem::with_id("quit", crate::settings::tr("退出 Search Everything", "Quit Search Everything"), true, Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ)));
     let _ = app_menu.append_items(&[&about, &PredefinedMenuItem::separator(), &prefs, &PredefinedMenuItem::separator(), &PredefinedMenuItem::hide(None), &PredefinedMenuItem::hide_others(None), &PredefinedMenuItem::show_all(None), &PredefinedMenuItem::separator(), &quit]);
     let _ = menu.append(&app_menu);
     menu.init_for_nsapp();
@@ -105,13 +105,13 @@ pub fn init(ctx: &eframe::egui::Context, show_icon: bool, hotkey: bool) {
     // ---- menu-bar icon
     if show_icon {
         let m = Menu::new();
-        let show = MenuItem::with_id("t_show", "Show Search Everything", true, None);
-        let rescan = MenuItem::with_id("t_rescan", "Re-scan now", true, None);
-        let sync = MenuItem::with_id("t_sync", "Sync cloud drives now", true, None);
-        let exit = MenuItem::with_id("t_exit", "Exit", true, None);
+        let show = MenuItem::with_id("t_show", crate::settings::tr("显示 Search Everything", "Show Search Everything"), true, None);
+        let rescan = MenuItem::with_id("t_rescan", crate::settings::tr("立即重新扫描", "Re-scan now"), true, None);
+        let sync = MenuItem::with_id("t_sync", crate::settings::tr("立即同步云盘", "Sync cloud drives now"), true, None);
+        let exit = MenuItem::with_id("t_exit", crate::settings::tr("退出", "Exit"), true, None);
         let _ = m.append_items(&[&show, &rescan, &sync, &PredefinedMenuItem::separator(), &exit]);
         let icon = Icon::from_rgba(include_bytes!("tray.rgba").to_vec(), 44, 44).ok();
-        let mut b = TrayIconBuilder::new().with_menu(Box::new(m)).with_tooltip("Search Everything - powered by Rust").with_icon_as_template(true);
+        let mut b = TrayIconBuilder::new().with_menu(Box::new(m)).with_tooltip(crate::settings::tr("Search Everything - 由 Rust 驱动", "Search Everything - powered by Rust")).with_icon_as_template(true);
         if let Some(i) = icon { b = b.with_icon(i); }
         match b.build() { Ok(t) => TRAY.with(|c| *c.borrow_mut() = Some(t)), Err(e) => eprintln!("menu-bar icon failed: {e}") }
     }

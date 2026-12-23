@@ -243,12 +243,12 @@ pub(super) fn compare(a: String, b: String) -> Cmp {
 
 impl App {
     pub(super) fn start_compare(&mut self, ctx: &egui::Context) {
-        let Some(a) = rfd::FileDialog::new().set_title("Compare: pick the FIRST folder").pick_folder() else { return };
-        let Some(b) = rfd::FileDialog::new().set_title("Compare: pick the SECOND folder").pick_folder() else { return };
+        let Some(a) = rfd::FileDialog::new().set_title(tr("对比文件夹：选择第一个文件夹", "Compare: pick the FIRST folder")).pick_folder() else { return };
+        let Some(b) = rfd::FileDialog::new().set_title(tr("对比文件夹：选择第二个文件夹", "Compare: pick the SECOND folder")).pick_folder() else { return };
         let (tx, rx) = channel();
         self.cmp_rx = Some(rx);
         self.cmp = None;
-        self.toast("Comparing folders...");
+        self.toast(tr("正在对比文件夹...", "Comparing folders..."));
         let c = ctx.clone();
         std::thread::spawn(move || {
             let r = compare(a.to_string_lossy().to_string(), b.to_string_lossy().to_string());
@@ -267,20 +267,25 @@ impl App {
         let mut close = false;
         let mut copy: Option<String> = None;
         if let Some(c) = &self.cmp {
-            let closed = modal_window(ctx, "Compare folders", 760.0, |ui| {
+            let closed = modal_window(ctx, tr("对比文件夹", "Compare folders"), 760.0, |ui| {
                 ui.label(egui::RichText::new(format!("A: {}", c.a)).color(mut_()).size(12.5));
                 ui.label(egui::RichText::new(format!("B: {}", c.b)).color(mut_()).size(12.5));
                 ui.add_space(4.0);
-                ui.label(format!("{} identical files, {} only in A, {} only in B, {} with a different size", thousands(c.same), thousands(c.only_a.len()), thousands(c.only_b.len()), thousands(c.diff.len())));
+                let summary = if is_zh() {
+                    format!("{} 个相同文件，{} 个仅在 A 中，{} 个仅在 B 中，{} 个大小不同", thousands(c.same), thousands(c.only_a.len()), thousands(c.only_b.len()), thousands(c.diff.len()))
+                } else {
+                    format!("{} identical files, {} only in A, {} only in B, {} with a different size", thousands(c.same), thousands(c.only_a.len()), thousands(c.only_b.len()), thousands(c.diff.len()))
+                };
+                ui.label(summary);
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                    for (title, list) in [("Only in A", &c.only_a), ("Only in B", &c.only_b), ("Different size", &c.diff)] {
+                    for (title, list) in [(tr("仅在 A 中", "Only in A"), &c.only_a), (tr("仅在 B 中", "Only in B"), &c.only_b), (tr("大小不同", "Different size"), &c.diff)] {
                         if list.is_empty() {
                             continue;
                         }
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(format!("{title} ({})", thousands(list.len()))).strong().color(acc()));
-                            if ui.small_button("Copy list").clicked() {
+                            if ui.small_button(tr("复制列表", "Copy list")).clicked() {
                                 copy = Some(list.join("\r\n"));
                             }
                         });
@@ -288,14 +293,15 @@ impl App {
                             ui.label(egui::RichText::new(p).size(12.5));
                         }
                         if list.len() > 300 {
-                            ui.label(egui::RichText::new(format!("... and {} more (use Copy list)", thousands(list.len() - 300))).color(mut_()));
+                            let more = if is_zh() { format!("... 还有 {} 项（请使用“复制列表”）", thousands(list.len() - 300)) } else { format!("... and {} more (use Copy list)", thousands(list.len() - 300)) };
+                            ui.label(egui::RichText::new(more).color(mut_()));
                         }
                         ui.add_space(6.0);
                     }
                 });
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if primary(ui, "Close") {
+                    if primary(ui, tr("关闭", "Close")) {
                         close = true;
                     }
                 });
@@ -306,7 +312,7 @@ impl App {
         }
         if let Some(t) = copy {
             ctx.copy_text(t);
-            self.toast("Copied list");
+            self.toast(tr("已复制列表", "Copied list"));
         }
         if close {
             self.cmp = None;

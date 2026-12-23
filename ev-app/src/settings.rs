@@ -1,7 +1,21 @@
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Lang {
+    #[default]
+    Zh,
+    En,
+}
+
+static ZH: AtomicBool = AtomicBool::new(true);
+pub fn is_zh() -> bool { ZH.load(Ordering::Relaxed) }
+pub fn set_zh(zh: bool) { ZH.store(zh, Ordering::Relaxed); }
+pub fn tr<'a>(zh: &'a str, en: &'a str) -> &'a str { if is_zh() { zh } else { en } }
 
 #[derive(Clone)]
 pub struct Settings {
+    pub lang: Lang,
     pub case: bool, pub word: bool, pub path: bool, pub regex: bool,
     pub show_filter: bool, pub show_status: bool,
     pub close_to_tray: bool, pub minimize_to_tray: bool, pub show_tray: bool,
@@ -16,10 +30,10 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { case: false, word: false, path: false, regex: false, show_filter: false, show_status: true,
+        Settings { lang: Lang::Zh, case: false, word: false, path: false, regex: false, show_filter: false, show_status: true,
             close_to_tray: true, minimize_to_tray: false, show_tray: true, always_on_top: false, hotkey: true, startup: true,
             cols: [300.0, 520.0, 90.0, 150.0, 110.0], col_vis: [true, true, true, true, false],
-            bookmarks: vec![("Modified today".into(), "dm:today file:".into()), ("Large files (over 1 GB)".into(), "size:>1gb file:".into()), ("Cloud files only".into(), "cloud: file:".into())],
+            bookmarks: vec![("今天修改".into(), "dm:today file:".into()), ("大文件 (大于 1 GB)".into(), "size:>1gb file:".into()), ("仅云端文件".into(), "cloud: file:".into())],
             zoom: 1.0, font_pct: 100, rescan_enabled: true, rescan_minutes: 10, pause_busy: true, busy_cpu: 50, free_min: 5,
             dark: false, details: true, banner_dismissed: false, welcomed: false, ai_prompted: false, update_check: true, update_last: 0, update_skip: String::new(), history: vec![], tabs: vec![], tab_cur: 0 }
     }
@@ -28,7 +42,9 @@ fn path() -> std::path::PathBuf { ev_cloud::data_dir().join("settings.json") }
 impl Settings {
     pub fn load() -> Settings {
         let mut s = Settings::default();
-        let Some(v) = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return s };
+        let Some(v) = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { set_zh(s.lang == Lang::Zh); return s };
+        s.lang = match v["lang"].as_str() { Some("en") => Lang::En, _ => Lang::Zh };
+        set_zh(s.lang == Lang::Zh);
         let b = |k: &str, d: bool| v[k].as_bool().unwrap_or(d);
         s.case = b("case", s.case); s.word = b("word", s.word); s.path = b("path", s.path); s.regex = b("regex", s.regex);
         s.show_filter = b("show_filter", s.show_filter); s.show_status = b("show_status", s.show_status);
@@ -55,7 +71,7 @@ impl Settings {
         s
     }
     pub fn save(&self) {
-        let v = json!({"case": self.case, "word": self.word, "path": self.path, "regex": self.regex, "show_filter": self.show_filter,
+        let v = json!({"lang": match self.lang { Lang::Zh => "zh", Lang::En => "en" }, "case": self.case, "word": self.word, "path": self.path, "regex": self.regex, "show_filter": self.show_filter,
             "show_status": self.show_status, "close_to_tray": self.close_to_tray, "minimize_to_tray": self.minimize_to_tray,
             "show_tray": self.show_tray, "always_on_top": self.always_on_top, "hotkey": self.hotkey, "startup": self.startup,
             "cols": self.cols, "col_vis": self.col_vis, "zoom": self.zoom, "font_pct": self.font_pct, "rescan_enabled": self.rescan_enabled, "rescan_minutes": self.rescan_minutes, "pause_busy": self.pause_busy, "free_min": self.free_min, "busy_cpu": self.busy_cpu, "dark": self.dark, "details": self.details, "banner_dismissed": self.banner_dismissed, "welcomed": self.welcomed, "ai_prompted": self.ai_prompted, "update_check": self.update_check, "update_last": self.update_last, "update_skip": self.update_skip, "history": self.history, "tabs": self.tabs, "tab_cur": self.tab_cur,

@@ -36,6 +36,8 @@ fn nid(hwnd: HWND) -> NOTIFYICONDATAW {
     n
 }
 
+fn to_wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TRAY => {
@@ -43,10 +45,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => show_main(),
                 WM_RBUTTONUP => {
                     if let Ok(m) = CreatePopupMenu() {
-                        let _ = AppendMenuW(m, MF_STRING, 1, w!("Show Search Everything"));
-                        let _ = AppendMenuW(m, MF_STRING, 2, w!("Sync cloud drives now"));
+                        let s1 = to_wide(crate::settings::tr("显示 Search Everything", "Show Search Everything"));
+                        let s2 = to_wide(crate::settings::tr("立即同步云盘", "Sync cloud drives now"));
+                        let s3 = to_wide(crate::settings::tr("退出", "Exit"));
+                        let _ = AppendMenuW(m, MF_STRING, 1, PCWSTR(s1.as_ptr()));
+                        let _ = AppendMenuW(m, MF_STRING, 2, PCWSTR(s2.as_ptr()));
                         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
-                        let _ = AppendMenuW(m, MF_STRING, 3, w!("Exit"));
+                        let _ = AppendMenuW(m, MF_STRING, 3, PCWSTR(s3.as_ptr()));
                         let mut pt = POINT::default();
                         let _ = GetCursorPos(&mut pt);
                         let _ = SetForegroundWindow(hwnd);
@@ -94,7 +99,8 @@ fn run(hotkey: bool) {
         n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         n.uCallbackMessage = WM_TRAY;
         n.hIcon = LoadIconW(Some(hinst), PCWSTR(1 as *const u16)).unwrap_or_default();
-        for (i, c) in "Search Everything - powered by Rust".encode_utf16().enumerate() { n.szTip[i] = c; }
+        let tip = crate::settings::tr("Search Everything - 由 Rust 驱动", "Search Everything - powered by Rust");
+        for (i, c) in tip.encode_utf16().take(127).enumerate() { n.szTip[i] = c; }
         let _ = Shell_NotifyIconW(NIM_ADD, &n);
         if hotkey { let _ = RegisterHotKey(Some(hwnd), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32); }
         let mut msg = MSG::default();
